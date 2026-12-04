@@ -47,6 +47,7 @@
   var CACHE_KEY = "tvhome.cache.v2";
   // Every word on screen comes from i18n.js, in the language picked in Home settings.
   var t = window.I18N ? window.I18N.t : function (k) { return k; };
+  var dg = window.I18N && window.I18N.digits ? window.I18N.digits : function (s) { return String(s == null ? "" : s); };
   var tBridge = window.I18N && window.I18N.tBridge ? window.I18N.tBridge : function (key, vars, fallback) {
     var said = key ? t(key, vars) : fallback;
     return !key || said === key ? fallback : said;
@@ -84,6 +85,7 @@
   // LOOP: the Loop look, laid out like Night (NIGHT stays true in it), see setLook()
   var THEME = "night", NIGHT = true, OLED = false, LOOP = false, CLOCK24 = false;
   var CLOCK_SECONDS = false, clockSecondsTimer = null;
+  var DIGITS = false;   // Arabic-Indic digits for the clock, date and widget numbers (home.digits "arab")
   // OLED burn-in protection: micro-shift (±2px) every 60 seconds in the OLED look. The Smart Idle
   // ambient clock uses wider steps (±4px) while it is on screen.
   var OLED_SHIFT_STEPS = [[0,0], [1,1], [-1,1], [2,-1], [-1,-1], [1,-2], [-2,0], [0,1]];
@@ -425,6 +427,12 @@
   var TUCKED_NAMES = /^(screen ?shar|live ?tv|usb|media ?cent|browser|device assistant)/i;
   // Both Android stores, under the same translated name.
   var RENAME = { "com.android.vending": "app_store", "com.amazon.venezia": "app_store" };
+  // The TV's own built-ins draw their own glyph here, never a picture: a TV that supplied no icon for them showed another app's
+  // logo (YouTube) on Live TV and App Store (1 Dec 2026). Any other app with no picture falls back to its name (face word).
+  var BUILTIN_GLYPH = { "com.mediatek.wwtv.tvcenter": "livetv", "com.android.vending": "store", "com.amazon.venezia": "store" };
+  function builtinFace(pkg) {
+    return pkg && BUILTIN_GLYPH[pkg] && ICONS[BUILTIN_GLYPH[pkg]] ? '<div class="face tool">' + ICONS[BUILTIN_GLYPH[pkg]] + "</div>" : "";
+  }
   // Never shown: home screens and system clutter, and Moonlight (a screen tile opens it).
   // A maker's own clutter (help apps, file browsers) is listed per house in config.json,
   // home.hide_packages, and added to this list in readConfig().
@@ -442,6 +450,8 @@
   var HOLD_MS = 600;    // how long OK is held to pick something up
 
   var ICONS = {
+    livetv: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="13" rx="2.5"/><path d="M9 2.5l3 2.5 3-2.5M8 21.5h8"/><circle cx="12" cy="11.5" r="2.2"/></svg>',
+    store: '<svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>',
     screen: '<svg viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg>',
     moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
     picture: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" class="fill"/></svg>',
@@ -1052,7 +1062,7 @@
     // the song playing on this TV with no computer: Spotify when config.json asks (spotify_player), or any music app once the TV has
     // given Couch TV media session access (Couch TV Setup grants it from the computer; TV.musicAccess, lane D 28 Nov 2026)
     LOCAL_SPOTIFY = !!(OFFLINE && !STANDALONE && TV && TV.spotifyMusic && (HOME.spotify_player === true || musicAccess()));
-    document.documentElement.classList.toggle("spotify-row", LOCAL_SPOTIFY);
+    spotifyRow();
     // config.json's spotify block, with each key Home settings saved on top: one saved row (Card alignment, say)
     // never hides the rest of config.json's block, such as enabled
     var spRaw = {}, spSrc = [(CFG && CFG.spotify) || {}, ST.spotify || {}];
@@ -1071,7 +1081,7 @@
       scrub_bar: typeof spRaw.scrub_bar === "boolean" ? spRaw.scrub_bar : true,
       show_shuffle_repeat: typeof spRaw.show_shuffle_repeat === "boolean" ? spRaw.show_shuffle_repeat : true,
       adaptive_tint: typeof spRaw.adaptive_tint === "boolean" ? spRaw.adaptive_tint : true,
-      waveform: typeof spRaw.waveform === "boolean" ? spRaw.waveform : true,
+      waveform: typeof spRaw.waveform === "boolean" ? spRaw.waveform : HOME.waveform !== false,   // home.waveform (a design may carry it) is the default; the TV's own switch and spotify.waveform win
       card_style: ["compact", "mini"].indexOf(spRaw.card_style) >= 0 ? spRaw.card_style : "compact",
       show_up_next: typeof spRaw.show_up_next === "boolean" ? spRaw.show_up_next : true,
       show_jump_app: typeof spRaw.show_jump_app === "boolean" ? spRaw.show_jump_app : true,
@@ -1113,6 +1123,8 @@
     if (smartOn()) DOCK_APPS = Math.min(DOCK_APPS, 9);   // the Smart home tile takes one place in the dock
     CLOCK24 = clock24();
     CLOCK_SECONDS = typeof ST.clock_seconds === "boolean" ? ST.clock_seconds : HOME.clock_seconds === true;
+    DIGITS = (ST.digits || HOME.digits) === "arab";
+    if (window.I18N && window.I18N.setDigits) window.I18N.setDigits(DIGITS);
     (Array.isArray(HOME.hide_packages) ? HOME.hide_packages : []).forEach(function (p) {
       if (typeof p === "string" && HIDDEN.indexOf(p) < 0) HIDDEN.push(p);
     });
@@ -1133,6 +1145,12 @@
     // people added, renamed or removed in Home settings with no bridge to keep them
     var lst = kept("tvhome.people.list");
     if (lst && Array.isArray(lst.people) && (lst.pending || ALONE)) people = lst.people;
+    // with no computer a kids profile is set up in config.json alone: it stays with its person however
+    // the names were changed on the phone (savePeopleList keeps names, not kids_mode)
+    if (ALONE) people = people.map(function (p) {
+      var c = (CFG.people || []).filter(function (x) { return x && p && x.id === p.id && x.kids_mode; })[0];
+      return c ? Object.assign({}, p, { kids_mode: c.kids_mode }) : p;
+    });
     setPeople(localPeopleOrder(people, OFFLINE));
     newApps = kept("tvhome.apps.new") || [];
   }
@@ -1456,7 +1474,7 @@
   }
 
   // Open-Meteo gives Celsius; Fahrenheit is worked out here when Home settings asks for it.
-  function tempText(c) { return WX_F ? Math.round(c * 9 / 5 + 32) + "°F" : c + "°"; }
+  function tempText(c) { return dg(WX_F ? Math.round(c * 9 / 5 + 32) + "°F" : c + "°"); }
   function wxText(w) { var k = WMO_KEY[w.code]; return k ? t(k) : (w.text || ""); }
 
   // The town as the home draws it: only the place's own name, the part before the first comma
@@ -1472,7 +1490,7 @@
   var clockMinute = "";
   function secondsText(d) {
     var s = d.getSeconds();
-    return ":" + (s < 10 ? "0" : "") + s;
+    return dg(":" + (s < 10 ? "0" : "") + s);
   }
   function secondsMarkup(d) {
     return CLOCK_SECONDS ? '<span class="clock-seconds">' + secondsText(d) + "</span>" : "";
@@ -1507,7 +1525,7 @@
     var mm = (m < 10 ? "0" : "") + m;
     var CD = typeof CouchDesign !== "undefined" && CouchDesign.on() ? CouchDesign : null;
     var c24 = CD ? CD.clock24(CLOCK24) : CLOCK24;   // a design's clock format wins (design.js)
-    var hm = c24 ? (h < 10 ? "0" : "") + h + ":" + mm : (h % 12 || 12) + ":" + mm;
+    var hm = dg(c24 ? (h < 10 ? "0" : "") + h + ":" + mm : (h % 12 || 12) + ":" + mm);
     var clockText = hm + secondsMarkup(d) + (c24 ? "" : "<small>" + esc(h < 12 ? t("am") : t("pm")) + "</small>");
     $("time").innerHTML = clockText;
     var loc = window.I18N ? window.I18N.locale() : "en-AU";
@@ -1516,6 +1534,7 @@
     if (lang !== "ro") day = day.replace(",", "");
     day = day.charAt(0).toUpperCase() + day.slice(1);   // "lunes 27 de octubre" starts a line on screen
     if (CD) day = CD.day(d, day, loc);   // a design's date format (design.js)
+    day = dg(day);
     var weatherRecord = WX_SHOW ? kept("tvhome.weather") : null;
     var hadWeather = !!data.weather;
     // A design can have weather for its own towns even before a home town is chosen.
@@ -3317,14 +3336,36 @@
       document.documentElement.style.setProperty("--ambient-glow-2", colors[1]);
     });
 
-    curProgress = music.position != null ? Number(music.position) : 0;
-    curDuration = music.duration != null ? Number(music.duration) : 0;
+    if (music.isSpotify) {
+      // the local card counts in milliseconds, from the last report on; this screen counts whole seconds
+      curProgress = Math.floor(getPlaybackPosition() / 1000);
+      curDuration = Math.floor((music.duration || 0) / 1000);
+    } else {
+      curProgress = music.position != null ? Number(music.position) : 0;
+      curDuration = music.duration != null ? Number(music.duration) : 0;
+    }
     updateProgressUI();
     renderAmbientControls();
   }
 
   function ambPress() {
     if (!music) return;
+    if (music.isSpotify) {
+      // the local card's own route: the TV's media session (TV.spotifyControl), or the bridge's Spotify control
+      if (ambI === 3) { jumpIntoMusicApp(); return; }
+      var act = ["previous", "play_pause", "next"][ambI];
+      if (!act) return;
+      if (act === "play_pause") {
+        music.state = music.state === "playing" ? "paused" : "playing";
+        music.lastUpdateLocal = Date.now();
+        renderAmbientMusic();
+        renderNp();
+      }
+      if (TV && TV.spotifyControl) TV.spotifyControl(act, 0);
+      else if (!OFFLINE) api("POST", "/api/spotify/control", { action: act, interval: SPOTIFY.seek_seconds }).catch(function (e) { note(e.message); });
+      setTimeout(refreshSpotify, act === "play_pause" ? 1200 : 600);
+      return;
+    }
     if (music.source === "spotify") {
       if (ambI === 1 && STANDALONE && window.CouchSpotify) window.CouchSpotify.playHere(note);
       else if (ambI === 3 && !STANDALONE) {
@@ -3408,9 +3449,21 @@
     else sec.style.removeProperty("--np-lift");
   }
 
+  // The TV's Spotify row layout (a smaller clock moved right, the row and the dock around the card) only
+  // while its card is on screen. Music access alone turns LOCAL_SPOTIFY on (Lane D), so with nothing
+  // playing the clock sat over the date and the row made room for a card that was not there (#361).
+  function spotifyRow() {
+    var np = $("np");
+    var root = document.documentElement, want = !!(LOCAL_SPOTIFY && np && np.classList.contains("on"));
+    if (root.classList.contains("spotify-row") === want) return;
+    root.classList.toggle("spotify-row", want);
+    fitDate();   // the date and the clock moved: check the top bar again
+  }
+
   function renderNp() {
     var el = $("np"), on = npVisible();
     el.classList.toggle("on", on);
+    spotifyRow();
     if (LOOP) $("shelf-section").classList.toggle("empty", !rowHasCards() && !CARDS.length);
     else if (NIGHT) {
       var anyone = rowHasCards();
@@ -3534,6 +3587,8 @@
 
     var extraBtns = [];
     if (music.isSpotify) {
+      // first, so the narrow card in the Spotify row still has room for it
+      if (AMBIENT_MUSIC) extraBtns.push({ act: "expand", label: t("np_expand"), icon: ICONS.expand, sm: true });
       if (SPOTIFY.show_shuffle_repeat !== false) {
         if (music.can_shuffle) {
           var shufMode = music.shuffle || null;
@@ -3700,8 +3755,11 @@
     if (!s || !s.available || !s.title) {
       if (music && music.isSpotify) {
         music = null;
+        ambientOpen = false;
+        lastTrackKey = "";
         renderNp();
-        if (zone === "np") paintFocus();
+        renderAmbientMusic();
+        if (zone === "np" || zone === "ambient") { if (zone === "ambient") zone = "grid"; paintFocus(); }
       }
       return;
     }
@@ -3726,8 +3784,25 @@
       can_repeat: !!s.can_repeat,
       app: { name: s.app_name || (s.package && s.package.indexOf("spotify") >= 0 ? "Spotify" : t("np_head")), package: s.package || "com.spotify.tv.android" }
     };
+    // The music screen (home.ambient_music) opens for a new song here too, as it does for the bridge's music in
+    // refreshMusic(): only from the home itself, and only for a song that is playing, so a paused song left in
+    // Spotify does not take the screen when the home starts.
+    if (AMBIENT_MUSIC) {
+      var trackKey = (music.title || "") + " - " + (music.artist || "");
+      if (trackKey !== lastTrackKey) {
+        lastTrackKey = trackKey;
+        ambientDismissed = false;
+        if (music.state === "playing" && (zone === "grid" || zone === "shelf" || zone === "np") && !kidsOn()) {
+          ambientOpen = true;
+          zone = "ambient";
+          ambI = 1;
+          paintFocus();
+        }
+      }
+    }
     refreshAudioOutput(false);
     renderNp();
+    renderAmbientMusic();
     if (had !== !!music && zone === "np" && !music) paintFocus();
   }
 
@@ -3902,6 +3977,15 @@
       var btn = currentNpBtns[npI];
       if (!btn) return;
       var act = btn.act;
+      if (act === "expand") {
+        ambientOpen = true;
+        ambientDismissed = false;
+        zone = "ambient";
+        ambI = 1;
+        paintFocus();
+        renderAmbientMusic();
+        return;
+      }
       if (act === "music_sleep") { toggleMusicSleep(); return; }
       if (act === "open_app") { jumpIntoMusicApp(); return; }
       if (act === "audio_output") {
@@ -5579,6 +5663,7 @@
     else if (it.kind === "gear") face = toolFace("gear");
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
+    else if (builtinFace(it.package)) face = builtinFace(it.package);
     else if (DOCK_BANNERS && it.banner) face = '<div class="face banner"><img src="' + esc(it.banner) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else if (iconUrl(it.package)) face = '<div class="face"><img src="' + esc(iconUrl(it.package)) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else face = '<div class="face word">' + esc(it.name) + "</div>";
@@ -5631,6 +5716,7 @@
     else if (it.kind === "gear") face = toolFace("gear");
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
+    else if (builtinFace(it.package)) face = builtinFace(it.package);
     else if (it.banner) face = '<div class="face"><img src="' + esc(it.banner) + '" alt="" decoding="async"></div>';
     else if (iconUrl(it.package)) face = '<div class="face icon" style="background:' + esc(it.colour || "#2a2a30") + '"><img src="' + esc(iconUrl(it.package)) + '" alt=""></div>';
     else face = '<div class="face word" style="background:' + esc(it.colour || "#2a2a30") + '">' + esc(it.name) + "</div>";
@@ -6586,7 +6672,8 @@
   // also on the computer (/api/settings), so the phone and the TV agree.
   var ST_KEY = "tvhome.settings";
   // Slimmed 27 Nov 2026 (mockup 3): four sections and More. People, photos, town, Wi-Fi and the linking
-  // codes are the account's job now, so Location and People are gone from the TV. SECS is what More opens
+  // codes are the account's job now, so Location and People are gone from the TV (with no computer, names
+  // can still be changed on the phone's page, no account: phonePeopleEdit). SECS is what More opens
   // (football and updates are spliced in before the last one, About, below).
   var PRIMARY = [["phone", "bolt"], ["picture", "look"], ["remote", "apps"], ["thistv", "screen"], ["more", "chevron"]];
   var SECS = [["language", "globe"], ["weather", "cloud"], ["designer", "designer"], ["about", "info"]];
@@ -7346,7 +7433,7 @@
     var away = !seen || seen > now || now - seen >= CouchDesignCode.INBOX_AWAY * 1000;
     var due = !!inboxTime("next") && now >= inboxTime("next");
     inboxTime("seen", now);
-    var go = why === "now" || why === "card" || why === "week" || due || ((why === "open" || why === "front") && away);
+    var go = why === "now" || why === "card" || why === "setup" || why === "week" || due || ((why === "open" || why === "front") && away);
     if (!go || now < inboxTime("wait")) { inboxArm(); return false; }
     inboxTime("last", now);
     inboxTime("next", now + CouchDesignCode.INBOX_WEEK * 1000);   // until the answer says otherwise
@@ -7573,7 +7660,7 @@
     var arr = arrangeItems();
     return {
       scenes: SCENES.map(function (x) { return x.id; }), builtIn: BUILT_IN.map(function (x) { return x.id; }),
-      scene_seconds: SCENE_MS / 1000, clock24: CLOCK24, clock_style: CLOCK_LIQUID ? "liquid" : undefined,
+      scene_seconds: SCENE_MS / 1000, clock24: CLOCK24, clock_style: CLOCK_LIQUID ? "liquid" : undefined, digits: DIGITS ? "arab" : undefined,
       glass: GLASS, glass_icons: GLASS_ICONS, glass_amount: GLASS_AMT, ambient_weather: WX_AMBIENT, ambient_sun_grade: WX_SUN_GRADE,
       lighter: LIGHTER, keep_watching: KW_ON, input_tile: INPUT_TILE, now_playing: NP_ON, dock_size: DOCK_APPS, dock_style: DOCK_MAC ? "mac" : "classic", moving_tiles: MOVING,
       dock: arr.items.slice(0, arr.line).filter(function (it) { return !it.kind || it.kind === "app"; }).map(function (it) { return it.package; }),
@@ -7681,6 +7768,13 @@
     rows.push({ kind: "toggle", key: "clock-seconds", label: t("clock_seconds"), value: CLOCK_SECONDS ? t("on") : t("off"), act: function () {
       CLOCK_SECONDS = !CLOCK_SECONDS; ST.clock_seconds = CLOCK_SECONDS; saveSettings();
       glassShown = ""; clock(); syncClockSeconds();
+    } });
+    rows.push({ kind: "cycle", key: "digits", label: t("digits"), value: DIGITS ? t("digits_arab") : t("digits_latin"), act: function () {
+      DIGITS = !DIGITS; ST.digits = DIGITS ? "arab" : "latin";
+      if (window.I18N && window.I18N.setDigits) window.I18N.setDigits(DIGITS);
+      saveSettings(); glassShown = ""; clock();
+      if (typeof CouchDesign !== "undefined" && CouchDesign.dataChanged) CouchDesign.dataChanged("digits", DIGITS);
+      if (SHAB_ON) refreshShabbat();
     } });
     // g30: the 4K copies of the built-in pictures. Auto: on a screen drawn at 4K. Always: also on a 4K TV that
     // draws its interface at 1080 (#191). Off: the 1080 copies, for a 4K TV that stutters (four times the memory)
@@ -10686,6 +10780,9 @@
     phoneLink: function () { PHONE_QR.url = ""; phoneQr(); if (typeof CouchDesign !== "undefined" && CouchDesign.nav && CouchDesign.nav.phoneAgain) CouchDesign.nav.phoneAgain(); },
     // also the on-TV app's HomeActivity.refresh() after a phone or setup save, with the home already in front
     // and never paused: that redraws, but only a resume after tv.pause() is the home coming to the front
+    // Couch TV Setup, over ADB: a design was sent from the website and waits in the account's inbox. Look now (never earlier than a
+    // 429's wait says, which inboxAsk keeps), then the usual take: it goes on at once with Undo, no question.
+    checkInboxNow: function () { try { ACCT_INBOX.manual = false; inboxAsk("setup"); } catch (e) {} },
     resume: function () { var front = PAGE_PAUSED; PAGE_PAUSED = false; clock(); designVideo("away", false); toggleScreenOff(false); setIdleAmbient(false); resetSmartIdle(); okReset(); refresh(); if (!OFFLINE) refreshQuick(); refreshWeather(); startVideo(); clipWake(); sceneVideos(true); refreshMusic(); refreshCards(true); if (window.AmbientWeather) window.AmbientWeather.resume(); resetIdlePhoto(); kwArtAgain(); if (front) { updFront(); makeitSchedule(MAKEIT_CALM); } setupDesign(); if (front) inboxAsk("front"); },
     // an app is in front: the video background stops until the home is back
     // (and a design's video background lets go of the TV's decoder, which the app may need)
@@ -10719,8 +10816,9 @@
     phonePage: function (op, arg) { return phonePageOp(op, arg); } };
   function phonePageOp(op, arg) {
     var later = function () { setTimeout(function () { if (zone !== "settings") restart(); else { SET.dirty = true; renderSettings(); } }, 300); };
-    if (op === "read") return { ok: true, settings: ST, people: NOBODY ? [] : PEOPLE.map(function (p) { return { id: p.id, name: p.name }; }),
+    if (op === "read") return { ok: true, settings: ST, people: phonePeopleView(),
       weather: WXCFG && WXCFG.place ? { place: WXCFG.place } : null };
+    if (op === "people") return phonePeopleEdit(arg);
     if (op === "patch") {
       var pl = arg && arg.place;
       if (pl === null) delete ST.place;
@@ -10746,6 +10844,78 @@
     if (op === "guest") { guestSet(String(arg || "")); return { ok: true, guest: { name: CouchAtHome.guestFull(String(arg || "")) } }; }
     if (op === "code") { if (window.CouchPhonePage) window.CouchPhonePage.showCode(String(arg || ""), 180); return { ok: true }; }
     return { ok: false, error: "unknown" };
+  }
+
+  // ---------------- who watches, changed on the phone's page with no computer (PhoneServer.kt, /api/people) ----------------
+  // No account needed. A person from a Couch TV account is changed in the account: the next send would
+  // undo a change made here.
+  function accountsOwn(p) { return typeof CouchDesignCode !== "undefined" && !!CouchDesignCode.fromAccount && CouchDesignCode.fromAccount(p); }
+  function phonePeopleView() {
+    return NOBODY ? [] : PEOPLE.map(function (p) {
+      var o = { id: p.id, name: p.name };
+      if (accountsOwn(p)) o.account = true;
+      if (p.kids_mode) o.kids_mode = true;
+      return o;
+    });
+  }
+  // One change at a time, made to the list as this TV has it now, so a phone showing an old list never
+  // writes over anyone. Everything else a person carries (colour, kid, guest, kids_mode) stays with them.
+  function phonePeopleEdit(a) {
+    a = a || {};
+    var list = NOBODY ? [] : PEOPLE.map(function (p) { return Object.assign({}, p); });
+    var no = function (msg) { return { ok: false, error: msg }; };
+    var done = function () { return { ok: true, people: phonePeopleView() }; };
+    var i = list.map(function (p) { return p.id; }).indexOf(String(a.id || "")), p = list[i];
+    var name = cleanName(String(a.name || "").replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, " "));
+    var taken = function () {
+      var low = name.toLowerCase();
+      return list.some(function (x) { return x !== p && String(x.name).toLowerCase() === low; });
+    };
+    if (a.op === "add") {
+      p = null;
+      if (!name) return no("Type a name first.");
+      if (list.length >= 12) return no("Twelve people is the most.");
+      if (taken()) return no("There is already someone called " + name + ".");
+      list.push({ id: newPersonId(name, list), name: name });
+    } else if (a.op === "rename" || a.op === "remove" || a.op === "move") {
+      if (!p) return no("That person is not on the TV any more.");
+      if (a.op === "move") {
+        var j = i + (a.by === -1 ? -1 : a.by === 1 ? 1 : 0);
+        if (j === i || j < 0 || j >= list.length) return done();
+        list[i] = list[j]; list[j] = p;
+      } else {
+        if (accountsOwn(p)) return no("That name comes from your Couch TV account. Change it there.");
+        if (a.op === "rename") {
+          if (!name) return no("Type a name first.");
+          if (name === p.name) return done();
+          if (taken()) return no("There is already someone called " + name + ".");
+          p.name = name;
+        } else {
+          if (p.kids_mode) return no("Kids mode is set up for " + p.name + ", so they stay on this TV.");
+          if (list.length < 2) return no("Keep at least one person. You can rename them instead.");
+          list.splice(i, 1);
+        }
+      }
+    } else return no("unknown");
+    phonePeopleKeep(list);
+    return done();
+  }
+  // Kept and drawn at once, with no restart, so the next change from the phone finds the page ready.
+  function phonePeopleKeep(list) {
+    // with no computer Keep watching is Android's own list, the same for everyone: someone new has it too
+    var shared = OFFLINE ? data.showsBy[PEOPLE[0].id] : null, was = who, dirty = SET.dirty;
+    if (zone === "pmenu") closePop();
+    setPeople(list);
+    if (shared) PEOPLE.forEach(function (p) { data.showsBy[p.id] = shared; });
+    if (who !== was) s = 0;
+    savePeopleList();
+    if (zone !== "settings") SET.dirty = dirty;
+    pi = whoIndex();
+    if (zone === "people" && !peopleOn()) zone = "grid";
+    if (typeof CouchDesign !== "undefined" && CouchDesign.dataChanged) CouchDesign.dataChanged("people", PEOPLE.map(function (p) { return [p.id, p.name]; }));
+    kidSync();
+    if (zone === "settings") renderSettings();
+    else if (zone === "grid" || zone === "shelf" || zone === "people" || zone === "quick") paintFocus();
   }
 
   // ---------------- the web widgets (widget-web.js): headlines, scores, markets, the commute ----------------
@@ -11621,6 +11791,8 @@
     makeitSchedule(MAKEIT_CALM);   // the Make it yours card, if it was due and never showed
     setupDesign();           // Couch TV Setup's design code, if it brought one: no typing
     accountNewNotice();      // a design the account just sent: say so once, with where Undo is
+    // Couch TV Setup asked for a look while the page was starting (a cold start): do it now that the page is ready
+    try { if (typeof TV !== "undefined" && TV && TV.checkInboxPending && TV.checkInboxPending()) window.tv.checkInboxNow(); } catch (e) {}
     inboxAsk("open");        // the account's TV inbox, when this TV is linked (after 30 minutes away, or due)
     // Home settings gets an Updates section, before About, where the launcher can update itself
     if (updRead() && UPD.supported) SECS.splice(SECS.length - 1, 0, ["updates", "download"]);

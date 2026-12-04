@@ -602,18 +602,48 @@ def room_of(picks, label):
 
 # ---------------------------------------------------------------- 4. the account
 
+REPORT_LIMITS = {"zones": 32, "lights": 64, "entities": 200}   # what the account keeps (tv-designer home-v2 DISCOVERED_LIM)
+REPORT_MAX_BYTES = 28 * 1024                                    # the account refuses a body over 32 KB with "That is too big." (#377)
+REPORT_FIRST = ("climate", "media_player", "scene", "script", "camera", "sensor")
+
+
 def report(link):
-    """Names and ids only (never an address or key) to the account, so the editor can offer them."""
+    """Names and ids only (never an address or key) to the account, so the editor can offer them. A big Home Assistant is trimmed
+    to what the account keeps and to a body it accepts (#377: 400 things went over its 32 KB limit)."""
     ents = [{"entity": e["entity"], "name": e["name"], **({"unit": e["unit"]} if e.get("unit") else {})} for e in (SM.ha or {}).get("entities", [])]
     ents += [{"entity": "light.hue_" + lt["id"], "name": lt["name"]} for lt in (SM.hue or {}).get("lights", [])]
-    body = {"zones": [{"id": z["id"], "name": z["name"]} for z in (SM.airtouch or {}).get("zones", [])],
-            "lights": [e for e in ents if e["entity"].startswith("light.")],
-            "entities": [e for e in ents if not e["entity"].startswith("light.")]}
+    rank = {d: i for i, d in enumerate(REPORT_FIRST)}
+    others = sorted((e for e in ents if not e["entity"].startswith("light.")), key=lambda e: rank.get(e["entity"].split(".")[0], len(rank)))
+    body = {"zones": [{"id": z["id"], "name": z["name"]} for z in (SM.airtouch or {}).get("zones", [])][:REPORT_LIMITS["zones"]],
+            "lights": [e for e in ents if e["entity"].startswith("light.")][:REPORT_LIMITS["lights"]],
+            "entities": others[:REPORT_LIMITS["entities"]]}
+    while len(json.dumps(body).encode()) > REPORT_MAX_BYTES and (body["entities"] or body["lights"]):
+        body["entities" if body["entities"] else "lights"].pop()
     return studio.call("/v1/setup/found", body, link.token)
 
 
 def account(link):
     return studio.call("/v1/setup/smarthome", {}, link.token)
+
+
+def air_from_ha(acct):
+    """True when the air con already comes from Home Assistant: this Setup holds a Home Assistant with climate things, or the
+    account says its Home Assistant provides them (account["ha"]["climate"] is a count or a list), or a TV's saved room already
+    ticks climate things from it. Then the page says so and never asks for AirTouch."""
+    if any(e.get("domain") == "climate" for e in (SM.ha or {}).get("entities", [])):
+        return True
+    if not isinstance(acct, dict):
+        return False
+    ha = acct.get("ha")
+    if isinstance(ha, dict) and ha.get("connected") is not False:
+        c = ha.get("climate")
+        if (isinstance(c, (list, tuple)) and c) or (isinstance(c, int) and not isinstance(c, bool) and c > 0):
+            return True
+    for tv in acct.get("tvs") or []:
+        room = tv.get("room") if isinstance(tv, dict) else None
+        if isinstance(room, dict) and any(str(i).startswith("climate.") for i in room.get("climate") or []):
+            return True
+    return False
 
 
 def save(link, tvs):

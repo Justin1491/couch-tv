@@ -175,9 +175,12 @@ The list order is the order on screen. After the first start the bridge keeps th
 up and down to move it, OK to drop) both change it. To start again from `config.json`, delete
 `bridge/data/people.json` and restart the bridge.
 
-With no bridge (option A) there is no phone to edit people, but Home settings on the TV (gear tile,
-People) adds, renames, removes and reorders them, and the TV keeps the list itself. With a bridge,
-Home settings saves to the same `bridge/data/people.json` the phone uses.
+With no bridge (option A) there is no phone remote: the phone page the TV serves itself (Settings,
+Set up from your phone, scan the code, People) adds, renames, removes and reorders them with no
+account, and the TV keeps the list. The last person cannot be removed, a kids profile cannot be
+removed there, and a name from a Couch TV account is changed in the account. A kids profile's
+`kids_mode` stays with its `id`. With a bridge, a name moved with the TV remote saves to the same
+`bridge/data/people.json` the phone uses.
 
 ## Kids mode
 
@@ -312,11 +315,12 @@ release opens the app rather than the show.
 | `glass_amount` [`3`] | How clear the glass is, `1` (frosted) to `5` (very clear): the glass panels, the glass app icons and both clocks (the frosted clock only gets more see-through at `4` and `5`). Home settings, Look, How clear wins over it, and the phone remote follows it. |
 | `glass_focus` [`colour`] | With glass app icons: the focused app shows its own colours (`colour`) or stays glass like the rest (`glass`), shown by its lift, a brighter rim and a deeper shadow. Home settings, Look, Focused app wins over it, and the phone remote follows it. |
 | `now_playing` [`true`] | Now playing: a card with the song any music app is playing, and previous, play or pause and next. `false` hides it. General media support needs option B or C. For Spotify on option A, see `spotify_player`. Home settings, Look, Now playing wins over it. Optional: with `SPOTIFY_CLIENT_ID` in `.env` and one login at `http://127.0.0.1:5400/api/spotify/login`, a song playing on the Spotify account anywhere (a phone, or a TV with no ADB) fills the card when the TV shows none, without the media buttons ([VIDAA.md](VIDAA.md), "Spotify"). The standalone home gets it from its own site, with a Play on TV button. |
-| `ambient_music` [`false`] | Music screen: a full screen album cover with a colour glow, a progress bar and previous, play or pause and next, which opens when a new song starts while you are on the home. Down or Back goes back to the apps. Off by default. Needs Now playing (option B or C). On the Lighter home setting (or an old WebView) the glow is a plain colour wash with no blur or animation. Home settings, Look, Ambient music screen wins over it. |
+| `ambient_music` [`false`] | Music screen: a full screen album cover with a colour glow, a progress bar and previous, play or pause and next, which opens when a new song starts while you are on the home. Down or Back goes back to the apps. Off by default. Needs Now playing: option B or C, or the TV's own music card (`spotify.enabled`) with no computer; there it opens only for a song that is playing, and the card gets a Full screen button. On the Lighter home setting (or an old WebView) the glow is a plain colour wash with no blur or animation. Home settings, Look, Ambient music screen wins over it. |
 | `spotify_player` [`false`] | On the standalone Android TV home app, `true` shows a Spotify card with an Open Spotify button. Enable **Spotify playback controls** in Android's Notification access settings to see and control Spotify's active TV session. Couch-tv uses only Spotify's media session and ignores notification contents. Sign in through Spotify on the TV. |
 | `nav_sound` [`system`] | The sound on every arrow and OK: `system` (the TV's own, which follows its system sounds switch), `soft` (a short, quiet tap) or `off`. Home settings, Look, Sound wins over it. |
 | `clock_style` [`frosted`] | The Night look's clock: `frosted` (the photo's frosted copy, as before) or `liquid` (clear glass digits that bend the photo behind them a little, with a bright rim and a soft edge). Home settings, Look, Clock style wins over it. |
 | `clock_seconds` [`false`] | `true` shows seconds next to the home clock in either time format. Home settings, Look and scenes, Show seconds wins over it. |
+| `digits` [`latin`] | `arab` draws the clock, date and widget numbers in Arabic-Indic digits (`٠١٢٣٤٥٦٧٨٩`) without changing the home's language; `latin` (the default) keeps Latin digits. Home settings, Look, Digits wins over it. |
 | `wx_unit` [`c`] | The weather's temperature unit: `c` (Celsius) or `f` (Fahrenheit). Home settings, Weather, Units wins over it. |
 | `video_url` [none] | A looping, muted video background in place of the photo, in both looks: the address of an MP4 or MOV (`https://...`, or `http://` for a computer at home). Given here it is on; Home settings, Look switches it off or changes the link. The photo stays if the clip does not play. |
 | `greeting` [`false`] | `true`: in the Night look, a greeting for whoever is picked ("Good evening, Sam") and a short encouraging line under the scene's clock, new every 10 minutes, when the home comes back and when someone else is picked. It steps aside (the line first) when Keep watching needs the room, and hides on the Waterline scene. English only: it shows only while the home's language is English. |
@@ -414,7 +418,7 @@ colour, `#000000` for a black screen) can stand in for `background.image`; a wid
 | dock layout | On `elements.dock`: `layout` `row` (the default), `column` or `grid` (with `columns`), `icon_size` and `icon_gap` in pixels (112 and 26), `labels` `focus` (the default), `always` or `off`, `label_pos` `below` or `right`, `icon_shape` also `squircle` or `none` (the app's symbol with no tile), `icon_style` `colour`, `mono`, `glass`, `outline` or `dark`. A row too long for the TV's safe area wraps onto more lines instead of running off the screen. The remote follows the shape: up and down move along a column (a side rail), left and right step off it to the shows, and More apps opens in its usual place. With `labels: "always"` a long name shows by its first word. |
 | `apps.tiles.<package>` | Also `icon_shape` and `icon_style` for one app, and `free: true` with `x`, `y` (its top left corner on the screen) and `scale` to put that app anywhere. It stays in the dock's list, so the remote still reaches it and OK still opens it. |
 | `objects` | Up to 80 things of the design's own, each with an `id` (letters, digits, `-`, `_`), `type`, `x`, `y`, `scale`, `rotate`, `opacity`, `hidden`, and `layer` `front` (over the home, the default) or `back` (behind the clock, the dock and the rest). Later in the list is drawn on top. `text`: `text`, `size`, `align` and the text styles. `shape`: `variant` `glass`, `solid`, `outline` or `line`, `w`, `h`, `radius`, `colour`. `clock`: `size`, `format`, `date: true` and `date_format`, text styles. `weather`: `style` `line`, `card` or `big`, `place: false`. `smart`: `kind` (`aircon`, `light`, `speaker`, `camera`, `doorbell`, `network`, `devices`, `vacuum`, `appliance`, `scene`), `style` `tile`, `pill`, `icon` or `card`, `name`, `status`, `value`, `on: false`, `zones` (aircon) or `items` (scene buttons), `panel` `glass`, `solid` or `none`. On the TV a smart home object never shows a reading it does not have: an `aircon` widget reads its room (`entity`, else the first) and lists the other rooms as zones, and a `scene` widget lists the scenes, both from the Home Assistant section of this file through couch-tv's smart home; every other kind, and these two without Home Assistant, shows its name and "Not connected". The demo readings saved in the design show only in couch-tv Studio, marked Demo. Objects do not take the remote's focus. |
-| `home` | Look settings carried with the design: `scenes`, `scene_seconds`, `glass`, `glass_icons`, `glass_amount`, `clock_style`, `ambient_weather`, `ambient_sun_grade`, `dock`, `moving_tiles`, `lighter`, `keep_watching`, `now_playing`, `dock_size`, `clock` (never `video_url`: a design carries no links). They win over the same keys in `home`; Home settings on the TV still win over both. |
+| `home` | Look settings carried with the design: `scenes`, `scene_seconds`, `glass`, `glass_icons`, `glass_amount`, `clock_style`, `digits`, `ambient_weather`, `ambient_sun_grade`, `dock`, `moving_tiles`, `lighter`, `keep_watching`, `now_playing`, `waveform`, `dock_size`, `clock` (never `video_url`: a design carries no links). They win over the same keys in `home`; Home settings on the TV still win over both. |
 
 **Widgets: OK, sizes and what each needs.** In a widget design, OK on a widget opens its detail
 layer (`tv-home/web/widget-detail.js`): the widget grows into a sheet over the home, Back shrinks it
@@ -549,6 +553,8 @@ Off unless you add it. With no `home_assistant` section (or `"enabled": false`, 
 `config.example.json`) and nothing set up on the TV, nothing changes on anyone's TV: no tile, no calls
 to anything, no extra permission. It works with option A (no computer) and option B (bridge), because
 the TV app talks to Home Assistant itself.
+
+**Add it later from a computer, with no TV setup.** The link `couchtv://smart` (add `?kind=ha`, `airtouch`, `hue`, `pool` or `matter` for one card) opens Couch TV Setup on its Smart home step. It signs in to your account if it needs to, and touches no TV.
 
 **Set up from a phone, no computer and no file.** Home settings, Designs, **Smart home** shows one QR
 code: "Scan with your phone to connect your home." The phone page it opens (served by the TV itself at
@@ -846,7 +852,7 @@ The Spotify rows in Home settings show only where the card works: the Couch TV h
 | `card_style` ["compact"] | Layout style for the Now Playing card: `"compact"` (wide horizontal bar) or `"mini"` (square artwork-first mini-player). In the Night look, the mini player can overlap a full dock (for example 10 apps); use `"compact"` there. |
 | `separate_row` [true] | `true` labels and presents the Now Playing card in its own dedicated "Now playing" environment rather than under "Keep watching". |
 | `adaptive_tint` [true] | `true` extracts the dominant color from album art to subtly tint the frosted-glass card and progress glow. |
-| `waveform` [true] | `true` renders a subtle animated equalizer / ambient waveform while playing. |
+| `waveform` [true] | (Also `home.waveform`, which a design may carry: `false` switches the waveform off for that design, default `true` so older designs are unchanged. `spotify.waveform` and the TV's own Audio waveform switch win over it.) `true` renders a subtle animated equalizer / ambient waveform while playing. |
 | `scrub_bar` [true] | `true` allows stepping onto the progress bar with the remote to scrub and seek to any timestamp. |
 | `show_shuffle_repeat` [true] | `true` displays Shuffle and Repeat toggle buttons when supported. |
 | `show_up_next` [true] | `true` displays an "Up next" track preview when queue metadata is available. |

@@ -2,7 +2,15 @@
 
 Everything that changed in couch-tv, newest first.
 
-The newest release is **0.13.19**. The TV apps come from [the Releases page](https://github.com/Seagey/couch-tv/releases). The bridge, and with option B the home's own screen, run from your copy of this repo, so `git pull` brings their changes.
+The newest release is **0.13.20**. The TV apps come from [the Releases page](https://github.com/Seagey/couch-tv/releases). The bridge, and with option B the home's own screen, run from your copy of this repo, so `git pull` brings their changes.
+
+## December 2026
+
+### 2 December 2026: release 0.13.20, add your smart home without setting up a TV again, a music screen and safer taps
+
+The link `couchtv://smart` opens Couch TV Setup straight on the Smart home step, for a person whose TVs are already set up. Add `?kind=ha`, `airtouch`, `hue`, `pool` or `matter` to open that card first. Setup looks for no TV and installs nothing. If Setup is not signed in it asks you to sign in, then goes back to Smart home. When Home Assistant already gives you air con, the step says so and does not ask for AirTouch.
+
+Also in this release: the TV's own music card can open a full screen music view, the Spotify row layout only comes in while its card is on screen and its clock keeps its place, a tap never presses a button that resets, erases or removes something on the TV, `home.digits` shows Arabic-Indic digits, the Roku sideload signs in before it uploads, and Troubleshooting explains Android 14 restricted settings switching the home watch off.
 
 ## November 2026
 
@@ -51,7 +59,7 @@ Each widget can be Snug, Normal or Airy inside. The 45 widgets that said "set up
 
 - **Couch TV Helper:** the last screen of Couch TV Setup asks Done, or Add extra features. The helper stays in your menu bar or tray and adds turning the TV on from your phone, Ask AI at home, picks, and the phone remote for a Samsung, LG or Roku TV. Start with this computer is off until you pick it, and Turn off extra features removes it. The link `couchtv://helper/on` opens Setup on that screen.
 - **It updates itself, only when you say so:** a new version must carry Couch TV's signature and checksum, and is used only when you press Update ready, restart.
-- **It sleeps when it can:** it keeps the computer awake only for a Samsung, LG or Roku TV on power, and Let this computer sleep overrides that. Remove everything from this computer deletes what Setup keeps.
+- **It sleeps when it can:** it keeps the computer awake only for a Samsung, LG or Roku TV on power, and Let this computer sleep overrides that. Remove Couch TV from this computer deletes what Setup keeps.
 - **Apps on your TV, in Couch TV Studio:** Setup and the Couch TV app send the package names of the apps on a linked TV, at most 300, for Studio to show first. Nothing about what is signed in inside them.
 - **Fix:** the settings save in Home settings no longer fails when nothing has been kept yet.
 
@@ -530,7 +538,7 @@ And from [Justin1491](https://github.com/Justin1491/couch-tv): the bridge stops 
 
 ### 3 November 2026: Older Fire TV sticks (Fire OS 6)
 
-Both TV apps now install on Android 7.1, so the Fire TV Stick 4K (1st gen) and other Fire OS 6 sticks can run them. Options A and B also take the Home key back on any Fire TV now, the way the "lives on the TV" app already did: `apply.sh` switches on a small Home button watch, and the undo switches it off. Checked on Android 7.1, 9 and 14 emulators with a stand-in for Amazon's home, not yet on a real Fire OS 6 stick: if you have one, please open an issue saying how it went. It came in 0.4.
+Both TV apps now install on Android 7.1, so the Fire TV Stick 4K (1st gen) and other Fire OS 6 sticks can run them. Options A and B take the Home key back on Fire OS 7 and 8 (`apply.sh` switches on a small Home button watch, and the undo switches it off); on Fire OS 6 (later tested on a real AFTMM with Android 7.1.2, #374), the accessibility watcher did not hold, so option C (`couch-tv-ontv-watch.apk`, using usage access) is the one that brings Home back there. Originally checked on Android 7.1, 9 and 14 emulators with a stand-in for Amazon's home. It came in 0.4.
 
 ### 1 November 2026: LG TVs
 

@@ -231,6 +231,13 @@
     return "rain";
   }
   function wxWords(code) { return WMO[+code] || ""; }
+  // the sky's word with its qualifier left off ("Light rain" is "Rain"), for a line too short for the whole
+  function wxShort(code) { var w = wxWords(code).replace(/^(Light|Heavy|Partly|Mostly) /, ""); return w.charAt(0).toUpperCase() + w.slice(1); }
+  // "Rain from 1pm" as whole as the room allows: the whole words, else the short word with the time, else the short word
+  function skyFrom(root, code, when, room) {
+    var fam = famOf(root), a = wxWords(code) + " from " + when, c = wxShort(code) + " from " + when;
+    return fitPxText(a, room, 25, 1, 600, fam) ? a : fitPxText(c, room, 25, 1, 600, fam) ? c : wxShort(code);
+  }
   function hourLabel(d, i) { if (i === 0) return "Now"; var h = d.getHours(); return (h % 12 || 12) + (h < 12 ? "am" : "pm"); }
   function hm(s) { var d = new Date(s); if (isNaN(d.getTime())) return ""; var h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m; }
   // the weather this TV has, in one shape (app.js weatherDirect: current, hourly, daily, minutely_15)
@@ -240,6 +247,16 @@
     var t = now(), codes = [2, 0, 0, 2, 3, 61, 95, 80, 61, 3, 2, 2, 1, 0, 0, 0, 0, 1, 2, 2, 3, 2, 1, 0], temps = [24, 25, 26, 27, 27, 25, 23, 22, 22, 21, 21, 20, 19, 18, 18, 17, 17, 18, 19, 21, 22, 23, 24, 25];
     DEMO_WX.hours = codes.map(function (c, i) { var d = new Date(t.getTime() + i * 3600000); return { t: hourLabel(d, i), code: c, temp: temps[i], pop: c >= 61 ? 60 + (i % 3) * 10 : c === 3 ? 20 : 5, uv: d.getHours() > 6 && d.getHours() < 18 ? Math.max(0, Math.round(11 - Math.abs(12.5 - d.getHours()) * 1.8)) : 0, night: d.getHours() < 6 || d.getHours() >= 19 }; });
     DEMO_WX.days = DEMO_WX.daily.map(function (x, i) { return { d: i === 0 ? "Today" : x[0], code: x[1], lo: x[2], hi: x[3], rise: "5:4" + (1 - Math.min(1, i)) + "am", set: "7:2" + Math.min(9, 2 + i) + "pm", uv: [11, 9, 6, 11, 12, 12, 10][i], pop: [40, 80, 70, 10, 5, 5, 20][i] }; });
+  }
+  // the sample's hours and days follow the real clock and date: the hours in the TV's 12 or 24 hour clock, the week starting today
+  function demoLabels(env) {
+    var t = now(), h24 = !!(env && env.clock24), at = function (i) { return new Date(t.getTime() + i * 3600000); };
+    var hl = function (i) { if (i === 0) return "Now"; var h = at(i).getHours(); return h24 ? (h < 10 ? "0" : "") + h + ":00" : (h % 12 || 12) + (h < 12 ? "am" : "pm"); };
+    var dl = function (i) { return i === 0 ? "Today" : DAYS[(t.getDay() + i) % 7].slice(0, 3); };
+    DEMO_WX.hourly.forEach(function (h, i) { h[0] = hl(i); });
+    DEMO_WX.hours.forEach(function (h, i) { h.t = hl(i); });
+    DEMO_WX.daily.forEach(function (d, i) { d[0] = dl(i); });
+    DEMO_WX.days.forEach(function (d, i) { d.d = dl(i); });
   }
   // the date as the forecast writes it (Open-Meteo's daily "time": 2026-11-18), in the TV's own time
   function ymd(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -318,7 +335,7 @@
   }
   function weather(env, o) {
     if (env.demo) {
-      var hr = now().getHours(); DEMO_WX.is_day = hr >= 6 && hr < 19; demoFull();
+      var hr = now().getHours(); DEMO_WX.is_day = hr >= 6 && hr < 19; demoFull(); demoLabels(env);
       // the editor's picture once signed in: the account's town names the demo readings (app.js data previewTown)
       var pt = dataOf(env).previewTown; DEMO_WX.place = typeof pt === "string" && pt ? pt : "Riverside";
       DEMO_WX.ahead = dayAhead(DEMO_WX, DEMO_WX.days);
@@ -819,13 +836,39 @@
     add(root, [ic(iconName, 40, "currentColor"), name, line, q2 ? E("div", "", "margin-top:16px", [q2]) : null, cta]);
     return root;
   }
+  var ARAB_DIGS = "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669";
+  function digitsOn(env) {
+    if (env && env.digits === "arab") return true;
+    if (env && env.digits === "latin") return false;
+    return !!(typeof window !== "undefined" && window.I18N && window.I18N.useDigits && window.I18N.useDigits());
+  }
+  function dgStr(s) {
+    if (typeof window !== "undefined" && window.I18N && window.I18N.digits && window.I18N.useDigits && window.I18N.useDigits()) return window.I18N.digits(s);
+    return String(s == null ? "" : s).replace(/([A-Za-z])?([0-9]+)([A-Za-z]+)?/g, function (m, pre, num, post) {
+      if (pre) return m;
+      if (post && !/^(am|pm)$/i.test(post)) return m;
+      return num.replace(/[0-9]/g, function (d) { return ARAB_DIGS.charAt(+d); }) + (post || "");
+    });
+  }
+  function arabiseNode(el) {
+    if (!el || el.__asis) return;
+    if (el.nodeType === 3) {
+      var v = el.nodeValue, nv = dgStr(v);
+      if (nv !== v) el.nodeValue = nv;
+      return;
+    }
+    if (el.nodeType === 1 && (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "SVG" || el.tagName === "svg")) return;
+    var kids = el.childNodes;
+    if (!kids) return;
+    for (var i = 0; i < kids.length; i++) arabiseNode(kids[i]);
+  }
   function live(root, every, fn) { REG.push({ el: root, every: every, at: 0, fn: fn }); startTick(); }
   function startTick() {
     if (TICK) return;
     TICK = setInterval(function () {
       var t = Date.now();
       REG = REG.filter(function (r) { return r.el && r.el.parentNode && document.documentElement.contains(r.el); });
-      REG.forEach(function (r) { if (t - r.at >= r.every - 120) { r.at = t; try { r.fn(t); } catch (e) {} } });
+      REG.forEach(function (r) { if (t - r.at >= r.every - 120) { r.at = t; try { r.fn(t); if (r.el.__digits) arabiseNode(r.el); } catch (e) {} } });
       if (!REG.length) { clearInterval(TICK); TICK = null; }
     }, 1000);
   }
@@ -1085,8 +1128,9 @@
     var set = setting(o, env, "cities"), f = setting(o, env, "format");
     var own = (Object.prototype.toString.call(set) === "[object Array]" ? set : []).filter(function (tz) { return typeof tz === "string" && /^[A-Za-z_]+(\/[A-Za-z_-]+){1,2}$/.test(tz) && !!tzTime(tz); }).slice(0, 4);
     var town = townOnly((dataOf(env || {}).place || {}).name);
+    // the TV's own zone is called by its town only when no zone was picked: a picked zone keeps the city it was picked as
     return { here: here, cities: own.length ? own : homeCities(here, n), h24: f === "24h" ? true : f === "12h" ? false : !!(env && env.clock24),
-      name: function (tz) { return tz === here && town ? town : CITY[tz] || tz.split("/").pop().replace(/_/g, " "); } };
+      name: function (tz) { return tz === here && town && !own.length ? town : CITY[tz] || tz.split("/").pop().replace(/_/g, " "); } };
   }
   // the cities a world clock shows when its design picked none: here first, then London, New York, Tokyo
   function homeCities(here, n) {
@@ -1094,19 +1138,66 @@
     ["Europe/London", "America/New_York", "Asia/Tokyo", "Australia/Sydney"].forEach(function (z) { if (l.indexOf(z) < 0) l.push(z); });
     return l.slice(0, n);
   }
+  // The cities of a world clock (up to four, in the order picked) drawn into W x H with every word at 23 px or more: as many as fit,
+  // never smaller type. Layouts, tried for the most cities first: a row each (the name, then its time), then the name over the
+  // time in one column or two across. { n: how many fit, nodes: the rows }.
+  function wcCities(root, wc, cities, W, H) {
+    var fam = famOf(root), name = wc.name, ink = "color:var(--ink);";
+    var timeOf = function (tz) { return tzShow(tzTime(tz), wc.h24); };
+    var longest = function (list) { return Math.max.apply(null, list.map(function (tz) { return timeOf(tz).length; })); };
+    var rowsFor = function (list) {
+      var rowH = H / list.length, tp = Math.min(38, Math.floor(rowH * 0.8)), mx = longest(list);
+      for (; tp >= 23; tp--) {
+        var room = W - 12 - mx * tp * 0.6;
+        if (room >= 40 && list.every(function (tz) { return fitPxText(name(tz), room, 29, 1, 600, fam) || (rowH >= 56 && fitPxText(name(tz), room, 24, 2, 600, fam)); })) {
+          return list.map(function (tz) {
+            return E("div", "cw-row cw-sp", "", [fitWords(root, name(tz), room, 29, 1, 600) || fitWords(root, name(tz), room, 24, 2, 600) || E("div", "", "", []),
+              E("div", "", "font-size:" + tp + "px;font-weight:680;line-height:1.12;letter-spacing:-0.01em;flex:none;margin-left:12px;white-space:nowrap", [timeOf(tz)])]);
+          });
+        }
+      }
+      return null;
+    };
+    var cellsFor = function (list, cols) {
+      var rows = Math.ceil(list.length / cols), cellH = H / rows, cw = Math.floor(W / cols), room = cw - 6;
+      var np = clamp(Math.floor(cellH * 0.34), 23, 25), tp = Math.min(34, Math.floor((cellH - 2 - np * 1.15) / 1.1));
+      if (tp < 23 || !list.every(function (tz) { return fitPxText(name(tz), room, np, 1, 620, fam) && fitPxText(timeOf(tz), room, tp, 1, 680, fam); })) return null;
+      var tpx = Math.min.apply(null, list.map(function (tz) { return fitPxText(timeOf(tz), room, tp, 1, 680, fam); })), out = [];
+      var npx = Math.min.apply(null, list.map(function (tz) { return fitPxText(name(tz), room, np, 1, 620, fam); }));
+      for (var i = 0; i < list.length; i += cols) {
+        out.push(E("div", "cw-row", "width:100%;flex:none;justify-content:center", list.slice(i, i + cols).map(function (tz) {
+          return E("div", "cw-col", "flex:none;width:" + px(cw) + ";align-items:center;text-align:center;justify-content:center;min-width:0", [
+            E("div", "", "font-size:" + npx + "px;font-weight:620;line-height:1.15;" + ink + "max-width:" + px(room) + ";white-space:nowrap", [name(tz)]),
+            E("div", "", "font-size:" + tpx + "px;font-weight:680;line-height:1.1;white-space:nowrap;margin-top:2px", [timeOf(tz)])]);
+        })));
+      }
+      return out;
+    };
+    for (var k = cities.length; k >= 2; k--) {
+      var list = cities.slice(0, k), got = rowsFor(list) || cellsFor(list, 2) || cellsFor(list, 1);
+      if (got) return { n: k, nodes: got };
+    }
+    // one city: its name and its time, the name left out whole only when nothing fits it
+    var tz1 = cities[0], tm = timeOf(tz1), room1 = W - 12 - tm.length * 38 * 0.6;
+    var cut = E("div", "", "font-size:23px;font-weight:600;line-height:1.2;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", [name(tz1)]);   // a name too long for any fit: cut with "..."
+    return { n: 1, nodes: [E("div", "cw-row cw-sp", "", [(room1 > 40 && (fitWords(root, name(tz1), room1, 29, 1, 600) || fitWords(root, name(tz1), room1, 24, 2, 600))) || cut, E("div", "cw-t38", "flex:none;margin-left:12px;white-space:nowrap", [tm])])] };
+  }
   R.worldclock = function (root, o, b, env) {
     // the TV's own time zone is called by its own town (the place set for the weather), not the zone's city
     var wc = worldOf(o, env, 4), name = wc.name, wide = b.w > b.h * 1.6;
-    var cities = wc.cities.slice(0, wide ? 4 : Math.max(2, Math.floor((b.h - 90) / 90)));
+    var cities = wc.cities.slice(0, 4);
     var heading = setting(o, env, "label"), ownHead = typeof heading === "string" && !!heading.trim();
     heading = ownHead ? heading.trim().slice(0, 40) : "World clock";
     var draw = function () {
       while (root.lastChild && root.lastChild.className !== "cw-bg") root.removeChild(root.lastChild);
       if (wide) {
         // a face each, the city and its time under it (12 or 24 hour as set); a heading of its own above them
-        var hd = ownHead ? fitLab(root, "clock", heading, b.w - 48) : null, fw = (b.w - 48) / cities.length - 16;
+        var hd = ownHead ? fitLab(root, "clock", heading, b.w - 48) : null, fw = 0;
+        // as many faces as their names fit across at 23 px or more, in the order picked
+        for (var kk = cities.length; kk >= 1; kk--) { fw = (b.w - 48) / kk - 16; if (kk === 1 || cities.slice(0, kk).every(function (tz) { return fitPxText(name(tz), fw, 25, 1, 650, famOf(root)); })) break; }
+        cities = cities.slice(0, kk);
         var faces = cities.map(function (tz) {
-          var t = tzTime(tz) || { h: 0, m: 0 }, s = Math.min(b.h - (hd ? 200 : 150), 170, fw), night = t.h >= 18 || t.h < 6, fg = night ? "#fff" : "#111";
+          var t = tzTime(tz) || { h: 0, m: 0 }, s = Math.max(48, Math.min(b.h - (hd ? 200 : 150), 170, fw)), night = t.h >= 18 || t.h < 6, fg = night ? "#fff" : "#111";
           return E("div", "cw-col", "align-items:center;min-width:0;flex:0 1 " + px((b.w - 48) / cities.length), [svg("0 0 100 100", s, s, [S("circle", { cx: 50, cy: 50, r: 48, fill: night ? "#1c1c1f" : "#f4f4f2" }),
             S("line", { x1: 50, y1: 50, x2: 50, y2: 27, stroke: fg, "stroke-width": 5, "stroke-linecap": "round", transform: "rotate(" + ((t.h % 12) * 30 + t.m / 2) + " 50 50)" }),
             S("line", { x1: 50, y1: 50, x2: 50, y2: 13, stroke: fg, "stroke-width": 3.4, "stroke-linecap": "round", transform: "rotate(" + t.m * 6 + " 50 50)" }),
@@ -1117,10 +1208,9 @@
         return;
       }
       // the cities spread from under the heading to the bottom, so the whole sits in the middle
-      add(root, [lab("clock", heading), E("div", "cw-col cw-grow", "justify-content:space-between;margin-top:18px", cities.map(function (tz) {
-        var t = tzTime(tz), tm = tzShow(t, wc.h24), room = b.w - 48 - 12 - tm.length * 38 * 0.6;
-        return E("div", "cw-row cw-sp", "", [fitWords(root, name(tz), room, 29, 1, 600) || fitWords(root, name(tz), room, 24, 2, 600) || E("div", "", "", []), E("div", "cw-t38", "flex:none;margin-left:12px;white-space:nowrap", [tm])]);
-      }))]);
+      var wcr = wcCities(root, wc, cities, b.w - 48, Math.max(60, b.h - 48 - 40 - 18));
+      add(root, [lab("clock", heading), E("div", wcr.nodes.length === 1 ? "cw-col" : "cw-col cw-grow", "justify-content:space-between;margin-top:18px", wcr.nodes)]);
+      if (wcr.nodes.length === 1) root.style.justifyContent = "center";   // one city: the heading and it together in the middle
     };
     draw();
     live(root, 30000, draw);
@@ -1364,7 +1454,7 @@
     // under 600 wide the place has a line of its own, and the sky's words keep their room
     var hn2 = b.w < 600, plc = E("div", "cw-t29 cw-ell", "font-weight:640", [w.place || "Here"]);
     add(root, [hn2 ? plc : null, E("div", "cw-row cw-sp", "", [E("div", "", hn2 ? "min-width:0;flex:1 1 0" : "min-width:0;flex:0 1 auto", [hn2 ? null : plc, E("div", "cw-big", "font-size:72px;margin-top:4px", [w.temp + "°"])]),
-      E("div", "cw-col", "text-align:right;align-items:flex-end;min-width:0;max-width:55%;margin-left:16px;flex:" + (hn2 ? "none" : "0 1 auto"), [ic(wxIcon(w.code, w.is_day), 44, ink, "solid"), E("div", "cw-t25 cw-ell", "color:var(--ink);font-weight:600", [next ? wxWords(next[1]) + " from " + next[0] : wxWords(w.code)]), w.hi !== undefined ? E("div", "cw-t23 cw-ell", "", ["H:" + w.hi + "° L:" + w.lo + "°"]) : null])]),
+      E("div", "cw-col", "text-align:right;align-items:flex-end;min-width:0;max-width:55%;margin-left:16px;flex:" + (hn2 ? "none" : "0 1 auto"), [ic(wxIcon(w.code, w.is_day), 44, ink, "solid"), E("div", "cw-t25 cw-ell", "color:var(--ink);font-weight:600", [next ? skyFrom(root, next[1], next[0], (b.w - 48) * 0.55 - 24) : wxWords(w.code)]), w.hi !== undefined ? E("div", "cw-t23 cw-ell", "", ["H:" + w.hi + "° L:" + w.lo + "°"]) : null])]),
       E("div", "cw-grow"),
       E("div", "cw-row cw-sp", "border-top:1.5px solid rgba(255,255,255,.25);padding-top:16px", w.hourly.slice(0, n).map(function (h) {
         return E("div", "cw-col", "align-items:center", [E("div", "cw-t23", "color:var(--ink)", [h[0]]), E("div", "", "margin:8px 0", [ic(wxIcon(h[1], !h[3]), 36, ink, "solid")]), E("div", "", "font-size:27px;font-weight:650", [h[2] + "°"])]);
@@ -1817,13 +1907,13 @@
     add(root, row);
   };
   R.appgrid = function (root, o, b, env) {
-    // a small grid holds four apps without names (Hold OK, then All apps, has the rest)
+    // a small grid holds four apps, each with its name (Hold OK, then All apps, has the rest)
     var small = b.w < 500 && b.h < 500, q = op(o), list = appsFor(o, env, small ? 4 : 16);
     if (canAdd(env) && list.length < (small ? 4 : 16)) list.push("add:");
     if (!list.length) return noApps(root, b, (q.apps || []).length);
     // sized in the box inside the padding; Apps across, then as many rows as fit (at least 72 px an app),
     // more across when the rows would not fit
-    var W0 = Math.max(1, b.w - 48), H0 = Math.max(1, b.h - 48), names = !small && setting(o, env, "names") !== false;
+    var W0 = Math.max(1, b.w - 48), H0 = Math.max(1, b.h - 48), names = setting(o, env, "names") !== false && !(small && (colsOf(o, env) || 2) > 2);   // a small grid across three or four has no room for a name under each
     var gx = 40, gy = H0 < 400 ? 16 : 40, nameH = names ? 52 : 0, maxRows = Math.max(1, Math.floor(H0 / (72 + gy + nameH)));
     var size = function (c) { var r = Math.ceil(list.length / c); return Math.floor(Math.min((W0 - c * gx) / c, (H0 - r * gy - r * nameH) / r)); };
     var cols = small ? colsOf(o, env) || 2 : colsOf(o, env);
@@ -1945,16 +2035,17 @@
     var n = keepHyphens(text);
     for (var i = 0; i < n.length; i++) m.appendChild(n[i]);
   }
-  function fitPxText(text, width, max, lines, weight, family, spacing) {
+  function fitPxText(text, width, max, lines, weight, family, spacing, min) {
     text = wl(String(text == null ? "" : text));   // measured as it is drawn: in the TV's language (add() swaps the same way)
     if (!text) return max;
-    var key = [text, Math.floor(width), max, lines, weight, family, spacing].join("|");
+    min = min || 23;
+    var key = [text, Math.floor(width), max, lines, weight, family, spacing, min].join("|");
     if (MCACHE[key] !== undefined) return MCACHE[key];
     if (++MCOUNT > 3000) { MCACHE = {}; MCOUNT = 0; }
     var m = measureBox(), got = 0, lh = 1.2;
     m.style.width = Math.max(1, Math.floor(width)) + "px"; m.style.fontWeight = weight || 600; m.style.fontFamily = family || '"Inter", sans-serif';
     m.style.letterSpacing = spacing || "normal"; m.style.lineHeight = String(lh); measureText(m, text);
-    for (var px = Math.round(max); px >= 23; px -= px > 40 ? 3 : 1) {
+    for (var px = Math.round(max); px >= min; px -= px > 40 ? 3 : 1) {
       m.style.fontSize = px + "px";
       if (m.scrollWidth <= Math.floor(width) && m.scrollHeight <= Math.ceil(px * lh * lines) + 1) { got = px; break; }
     }
@@ -1966,10 +2057,10 @@
   function alignRoot(root, al) { root.style.alignItems = al === "left" ? "flex-start" : al === "right" ? "flex-end" : "center"; root.style.textAlign = al; }
   function justify(al) { return "justify-content:" + (al === "left" ? "flex-start" : al === "right" ? "flex-end" : "center"); }
   // words that fit, whole, or null (the caller leaves them out)
-  function fitWords(root, text, width, max, lines, weight, css) {
+  function fitWords(root, text, width, max, lines, weight, css, min) {
     if (text == null || text === "") return null;
     text = wl(String(text));
-    var px = fitPxText(text, width, max, lines || 1, weight || 600, famOf(root));
+    var px = fitPxText(text, width, max, lines || 1, weight || 600, famOf(root), undefined, min);
     if (!px) return null;
     return E("div", "cw-fit", "font-size:" + px + "px;font-weight:" + (weight || 600) + ";line-height:1.2;max-width:" + Math.floor(width) + "px;overflow-wrap:normal;flex:none;" + (css || ""), keepHyphens(text));
   }
@@ -2207,11 +2298,11 @@
     // whole pixels, so a row of modules never wraps on a rounding
     var mw = Math.floor((b.w - 48 - 20 * (cols - 1)) / cols), mh = Math.floor(strip ? b.h - 48 : (b.h - 48 - 60 - 20 * (rows - 1)) / rows);
     add(root, [strip ? null : lab("favourite", op(o).label || "Scenes"), E("div", "cw-mods", strip ? "" : "margin-top:8px", list.slice(0, n).map(function (x) {
-      var inner = mw - (strip ? 32 : 40), room = mh - (strip ? 24 : 32), icS = strip ? 46 : 58;
+      var inner = mw - (strip ? 20 : 24), room = mh - (strip ? 24 : 32), icS = strip ? 46 : 58;
       var one = fitWords(root, x[1], inner, 25, 1, 700, "color:inherit"), nm = one || fitWords(root, x[1], inner, 25, 2, 700, "color:inherit");
       var withIc = !nm || icS + 8 + (one ? 30 : 60) <= room;
       if (nm && withIc) nm.style.marginTop = "8px";
-      var m = E("div", "cw-mod", "width:" + px(mw) + ";height:" + px(mh) + ";padding:" + (strip ? "12px 16px" : "16px 20px"), [withIc ? E("div", "cw-ic", strip ? "width:46px;height:46px" : "", [ic(x[0], strip ? 26 : 32, "#fff", "solid")]) : null, nm]);
+      var m = E("div", "cw-mod", "width:" + px(mw) + ";height:" + px(mh) + ";padding:" + (strip ? "12px 10px" : "16px 12px"), [withIc ? E("div", "cw-ic", strip ? "width:46px;height:46px" : "", [ic(x[0], strip ? 26 : 32, "#fff", "solid")]) : null, nm]);
       return stop(m, "scene", x[2], x[1]);
     }))]);
     root.setAttribute("data-detail", "scenes");
@@ -2223,13 +2314,13 @@
   // own box. A design only ever names entities (opts.switches, cam, reading, players), never a reading.
   var TODAY = new Date();
   var DEMO_HA = {
-    info: { controls: [1], cameras: [{ entity: "camera.backyard", name: "Backyard" }], sensors: [{ entity: "sensor.pool", name: "Pool" }], speakers: [1], energy: true, doorbell: true, doorbell_camera: true },
+    info: { controls: [1], cameras: [{ entity: "camera.backyard", name: "Backyard" }], sensors: [{ entity: "sensor.bedroom", name: "Bedroom" }], speakers: [1], energy: true, doorbell: true, doorbell_camera: true },
     controls: [{ entity: "light.lounge", name: "Lounge", ok: true, kind: "light", on: true, level: 80 }, { entity: "light.lamp", name: "Lamp", ok: true, kind: "light", on: false },
       { entity: "light.kitchen", name: "Kitchen", ok: true, kind: "light", on: true }, { entity: "cover.blinds", name: "Blinds", ok: true, kind: "cover", on: false, state: "closed" },
       { entity: "fan.ceiling", name: "Ceiling fan", ok: true, kind: "fan", on: true, level: 33 }, { entity: "switch.heater", name: "Heater", ok: true, kind: "switch", on: false },
       { entity: "switch.fairy_lights", name: "Fairy lights", ok: true, kind: "switch", on: true }, { entity: "light.porch", name: "Porch", ok: true, kind: "light", on: false }],
-    sensors: [{ entity: "sensor.pool", name: "Pool", ok: true, value: "26.4", num: 26.4, unit: "°C", cls: "temperature" }],
-    hist: { "sensor.pool": { points: [24.1, 24, 23.9, 23.8, 23.7, 23.6, 23.6, 23.7, 24, 24.4, 24.9, 25.4, 25.9, 26.3, 26.6, 26.8, 26.8, 26.7, 26.6, 26.5, 26.5, 26.4, 26.4, 26.4] } },
+    sensors: [{ entity: "sensor.bedroom", name: "Bedroom", ok: true, value: "21.4", num: 21.4, unit: "°C", cls: "temperature" }],
+    hist: { "sensor.bedroom": { points: [20.4, 20.3, 20.2, 20.1, 20, 19.9, 19.9, 20, 20.3, 20.6, 21, 21.4, 21.8, 22.1, 22.3, 22.4, 22.3, 22.1, 21.9, 21.7, 21.6, 21.5, 21.4, 21.4] } },
     energy: { ok: true, name: "Solar", total: 18.4, battery: 86, power: 2.4, power_unit: "kW", hours: [0, 0, 0, 0, 0, 0, 0.2, 0.7, 1.4, 2.1, 2.6, 2.9, 3, 2.6, 1.9, 0.8, 0.2, null, null, null, null, null, null, null] },
     speakers: [{ entity: "media_player.living", name: "Living", ok: true, state: "playing", volume: 42, title: "Low Tide", artist: "Saltwater Radio", can_volume: true, can_pause: true },
       { entity: "media_player.kitchen", name: "Kitchen", ok: true, state: "idle", volume: 30, can_volume: true, can_pause: true }, { entity: "media_player.deck", name: "Deck", ok: true, state: "off" }],
@@ -2250,7 +2341,7 @@
     ["light", "switch", "fan", "cover"].forEach(function (dm) { pickedEntities(env, o, dm).forEach(function (e) { var i = ctl.length, on = i % 2 === 0; ctl.push({ entity: e, name: entityName(e), ok: true, kind: dm, on: on, level: dm === "light" && on ? 80 : undefined, state: dm === "cover" ? (on ? "open" : "closed") : undefined }); }); });
     if (ctl.length) { out.controls = ctl; any = true; }
     var sn = pickedEntities(env, o, "sensor");
-    if (sn.length) { out.sensors = sn.map(function (e) { return { entity: e, name: entityName(e), ok: true, value: "23.4", num: 23.4, unit: "°C", cls: "temperature" }; }); info.sensors = sn.map(function (e) { return { entity: e, name: entityName(e) }; }); out.hist = {}; sn.forEach(function (e) { out.hist[e] = d.hist["sensor.pool"]; }); any = true; }
+    if (sn.length) { out.sensors = sn.map(function (e) { return { entity: e, name: entityName(e), ok: true, value: "23.4", num: 23.4, unit: "°C", cls: "temperature" }; }); info.sensors = sn.map(function (e) { return { entity: e, name: entityName(e) }; }); out.hist = {}; sn.forEach(function (e) { out.hist[e] = d.hist["sensor.bedroom"]; }); any = true; }
     var cm = pickedEntities(env, o, "camera");
     if (cm.length) { info.cameras = cm.map(function (e) { return { entity: e, name: entityName(e) }; }); any = true; }
     var sp = pickedEntities(env, o, "media_player");
@@ -2313,7 +2404,7 @@
         fitWords(root, q.label || "Switches", W, 25, 1, 600, "color:var(--sub)")]);
     } else {
       // as many switches as fit with their names whole: fewer, wider boxes when names are long
-      var head = q.label || b.h >= 560 ? 46 : 0, small = b.h < 200, best = null;
+      var head = q.label || b.h >= 200 ? 46 : 0, small = b.h < 200, best = null;
       for (var cols = small ? Math.max(1, Math.min(items.length, Math.floor((W + 20) / 150))) : (q.cols || clamp(Math.round(b.w / 230), 1, 6)); cols >= 1 && !best; cols--) {
         var rows = small ? 1 : Math.max(1, Math.floor((H - head + 20) / 150)), n = Math.min(items.length, cols * rows), c2 = Math.min(cols, n);
         rows = Math.ceil(n / c2);
@@ -2348,14 +2439,14 @@
     var want = setting(o, env, "cam"), cam = cams.filter(function (c) { return c.entity === want; })[0] || cams[0], name = devName(o, env, cam.entity === want ? "cam" : null, cam.name, "Camera");
     var src = env.demo ? demoImg("dog") : (ha.stills || {})[cam.entity];
     var pic = E("div", "cw-fill", "background:#1c1f24 center/cover;" + (src ? "background-image:" + cssImg(src) : ""));
-    var EVERY2 = "A still every 2 seconds", say = function (t) { return fitWords(root, t, W, 24, 1, 560, "color:rgba(255,255,255,.86)"); };
-    var note = E("div", "", "flex:none", [say(src ? (b.h >= 300 ? EVERY2 : "") : "Getting a picture")]);
+    var say = function (t) { return fitWords(root, t, W, 24, 1, 560, "color:rgba(255,255,255,.86)"); };
+    var note = E("div", "", "flex:none", [say(src ? "" : "Getting a picture")]);
     var nm = fitWords(root, name, W - 40, 25, 1, 680, "color:#fff") || fitWords(root, name, W - 40, 23, 2, 680, "color:#fff");
     add(root, [pic, E("div", "cw-fill", "background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 45%)"),
       E("div", "cw-col", "position:absolute;left:24px;right:24px;top:18px;color:#fff;align-items:" + (al === "left" ? "flex-start" : al === "right" ? "flex-end" : "center") + ";text-align:" + al, [E("div", "cw-row", "max-width:100%", [ic("camera", 28, "#fff"), nm ? E("div", "", "margin-left:10px;min-width:0", [nm]) : null]), note])]);
     root.setAttribute("data-ha-cam", cam.entity);
     var setNote = function (t) { while (note.firstChild) note.removeChild(note.firstChild); var n = t ? say(t) : null; if (n) note.appendChild(n); };
-    liveStill(root, pic, cam.entity, b, env, function (bad) { setNote(bad ? "Camera not answering" : b.h >= 300 ? EVERY2 : ""); });
+    liveStill(root, pic, cam.entity, b, env, function (bad) { setNote(bad ? "Camera not answering" : ""); });
     stop(root, "detail", "camera", name);
   };
 
@@ -2382,7 +2473,7 @@
       var strip = b.h < 200, side = strip || b.w > b.h * 1.4, picW = side ? (strip ? H * 1.3 : W * 0.46) : W, colW = side && cam ? W - picW - 20 : W;
       var picH = side ? H : Math.min(H * 0.5, W * 0.5625), colH = side || !cam ? H : H - picH - 16;
       var pic = cam ? E("div", "", "position:relative;flex:none;border-radius:22px;overflow:hidden;background:#2b3035 center/cover;" + (src ? "background-image:" + cssImg(src) + ";" : "") +
-        "width:" + px(picW) + ";height:" + px(picH), [!strip && picH >= 90 && picW >= 150 ? E("div", "cw-t23", "position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7)", [env.demo || ring ? "At the ring" : "Door now"]) : null]) : null;
+        "width:" + px(picW) + ";height:" + px(picH), [!strip && picH >= 90 && picW >= 150 ? E("div", "cw-t23", "position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7)", [env.demo ? "Last visitor" : ring ? "At the ring" : "Door now"]) : null]) : null;
       var big = strip ? 40 : b.w >= 700 ? 72 : 52;
       var timeEl = fitNum(root, words[0], colW, big, hot + "font-weight:700"), lineEl = fitWords(root, strip ? words[2] : words[1], colW, 25, 1, 560, "margin-top:6px;color:var(--sub)");
       var labEl = colH >= (strip || (cam && !side) ? 96 : 150) ? fitLab(root, "doorbell", name, colW) : null;
@@ -2483,7 +2574,10 @@
     alignRoot(root, al);
     var t = sensorText(p.s, env), pts = p.hist && p.hist.points && p.hist.points.map(function (v) { return v == null ? v : sensorConv(v, p.s, env); }), got = (pts || []).filter(function (v) { return v != null; });
     if (b.w < 300) {
-      add(root, [fitLab(root, iconName, p.name, W), E("div", "cw-grow"), sensorValue(root, t, W, 64)]);
+      // a name too long for the icon beside it (Bedroom) goes without the icon: the name is the point
+      var tl1 = fitLab(root, iconName, p.name, W);
+      if (!tl1.textContent) tl1 = fitWords(root, p.name, W, 25, 1, 650, "color:var(--sub)") || fitWords(root, p.name, W, 24, 2, 650, "color:var(--sub)") || tl1;
+      add(root, [tl1, E("div", "cw-grow"), sensorValue(root, t, W, 64)]);
     } else {
       root.setAttribute("data-ha-hist", p.entity);   // smarthome.js reads its last 24 hours
       if (b.h < 200) {
@@ -3278,19 +3372,22 @@
     add(root, sn ? [E("div", "cw-row", "min-width:0", [E("div", "cw-t23 cw-ell", "font-weight:680;flex:0 1 auto", [sn]), s.tvClock ? E("div", "cw-t23", "flex:none;white-space:nowrap", [", TV clock"]) : null]), row] : row);
   };
   CR.worldclock = function (root, o, b, env) {
-    var wc = worldOf(o, env, 2), cities = wc.cities, name = wc.name;
-    if (b.w < 300) {
-      // a tile: the time, and the town's name whole on one or two lines (left out when even that cannot fit)
-      var t = tzTime(cities[0]), v = tzShow(t, wc.h24).replace(/[ap]m$/, "");
-      root.style.padding = "14px"; root.style.justifyContent = "center";
-      add(root, [fitNum(root, v, b.w - 28, 54), fitWords(root, name(cities[0]), b.w - 28, 25, 1, 650, "color:var(--ink);margin-top:2px;text-align:center") ||
-        fitWords(root, name(cities[0]), b.w - 28, 24, 2, 650, "color:var(--ink);margin-top:2px;text-align:center")]);
-      return;
+    var wc = worldOf(o, env, 4), cities = wc.cities.slice(0, 4), tile = b.w < 300, pad = tile ? 14 : 24;
+    if (tile) root.style.padding = "14px";
+    root.style.justifyContent = "center";
+    // as many of the picked cities as fit with every word at 23 px or more, in the order picked
+    var got = cities.length > 1 ? wcCities(root, wc, cities, b.w - 2 * pad, b.h - 2 * pad) : null;
+    if (!got || (got.n === 1 && tile)) {
+      // one city on a tile: the time, and the town's name whole on one or two lines (left out when even that cannot fit)
+      var name = wc.name, t = tzTime(cities[0]), v = tzShow(t, wc.h24).replace(/[ap]m$/, "");
+      if (tile) {
+        add(root, [fitNum(root, v, b.w - 28, 54), fitWords(root, name(cities[0]), b.w - 28, 25, 1, 650, "color:var(--ink);margin-top:2px;text-align:center") ||
+          fitWords(root, name(cities[0]), b.w - 28, 24, 2, 650, "color:var(--ink);margin-top:2px;text-align:center")]);
+        return;
+      }
+      got = wcCities(root, wc, cities.slice(0, 1), b.w - 2 * pad, b.h - 2 * pad);
     }
-    add(root, E("div", "cw-col", "height:100%;justify-content:space-around", cities.slice(0, 2).map(function (tz) {
-      var t = tzTime(tz), tm = tzShow(t, wc.h24), room = b.w - 48 - 12 - tm.length * 38 * 0.6;
-      return E("div", "cw-row cw-sp", "", [fitWords(root, name(tz), room, 29, 1, 650) || fitWords(root, name(tz), room, 24, 2, 650) || E("div", "", "", []), E("div", "cw-t38", "margin-left:12px;white-space:nowrap;flex:none", [tm])]);
-    })));
+    add(root, E("div", "cw-col", "width:100%;height:100%;justify-content:space-around", got.nodes));
   };
   CR.month = function (root, o, b) {
     var d = now();
@@ -3329,7 +3426,9 @@
     if (!w.hourly) return empty(root, b, "clock", "The hourly forecast is on its way", "");
     // a place of its own: its name first, in the room of one hour or so
     var hn = ownName(o, env), room = b.w - 48 - (hn ? 144 : 0);
-    var n = hoursN(o, env, clamp(Math.floor(room / 60), 2, 5), Math.floor(room / 60), w.hourly.length), ink = rgba(sh.ink, 1);
+    // an hour's label is as wide as its words: "10am" in the 12 hour clock, "10:00" in the 24 hour one (the sample follows the clock)
+    var per = w.hourly.some(function (h) { return String(h[0]).length > 4; }) ? 76 : 60;
+    var n = hoursN(o, env, clamp(Math.floor(room / per), 2, 5), Math.floor(room / per), w.hourly.length), ink = rgba(sh.ink, 1);
     var hrs = w.hourly.slice(0, n).map(function (h) {
       return E("div", "cw-col", "align-items:center", [E("div", "cw-t23", "color:var(--ink)", [h[0]]), E("div", "", "margin:4px 0", [ic(wxIcon(h[1], !h[3]), 34, ink, "solid")]), E("div", "", "font-size:27px;font-weight:650", [h[2] + "°"])]);
     });
@@ -3638,6 +3737,7 @@
     try { var s = window.TVQR.svg(text, size); s.style.cssText = "display:block;width:" + px(size) + ";height:" + px(size); return s; } catch (e) { return null; }
   }
   R.wifi = function (root, o, b, env) {
+    root.__asis = true;   // names and passwords are typed on another device: never other digits
     var a = ahAlign(root, o), w = wifiOf(env);
     if (!w || !w.ssid) return soon(root, b, "wifi", "wifi");
     if (b.h < 200 || b.w < 200) { add(root, ahCol(a, [ahLab("wifi", "Guest Wi-Fi"), one1("cw-t29", "font-weight:700;color:var(--ink);margin-top:4px", w.ssid), one1("cw-t23", "", "OK shows the code")])); return; }
@@ -3668,6 +3768,7 @@
   }
   function guideOf(env) { return env.demo ? [{ title: "Check out", text: "Sunday by 10am. Leave the keys on the bench." }, { title: "Bins", text: "Red Tuesday night, yellow every second week." }, { title: "Around here", text: "The beach is a 5 minute walk down the lane." }] : (athome(env) || {}).guide || []; }
   R.guide = function (root, o, b, env) {
+    root.__asis = true;   // door codes, Wi-Fi and phone numbers stay as the host typed them
     var a = ahAlign(root, o), g = guidePart(o, env);
     if (!g.length) return soon(root, b, "info", "guide");
     if (b.h < 200) { add(root, ahCol(a, [ahLab("info", "House guide"), one1("cw-t29", "font-weight:700;color:var(--ink);margin-top:4px", g[0].title), g.length > 1 ? one1("cw-t23", "", g.slice(1).map(function (x) { return x.title; }).join(", ")) : null])); return; }
@@ -3708,7 +3809,7 @@
     var big = one1("cw-t48", "color:#fff;font-size:" + px(tiny ? 34 : b.h < 300 ? 38 : 48) + ";text-shadow:0 2px 18px rgba(0,0,0,.5)", say(p));
     var sub = ago && narrow ? one1("cw-t23", "color:#fff;font-weight:650;text-shadow:0 2px 12px rgba(0,0,0,.5)", under(p)) : null;
     add(root, [img, E("div", "cw-fill", "background:radial-gradient(ellipse at center,rgba(0,0,0,.5),rgba(0,0,0,.18) 70%)"),
-      E("div", "cw-fill", "z-index:2;padding:18px;display:flex", [ahCol(a, [b.h >= 200 && b.w >= 300 ? one1("cw-t23", "color:rgba(255,255,255,.92);text-transform:uppercase;letter-spacing:.08em;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.5)", wk ? "This week" : "On this day") : null, big, sub])])]);
+      E("div", "cw-fill", "z-index:2;padding:18px;display:flex", [ahCol(a, [b.h >= 200 && b.w >= 300 ? one1("cw-t23", "color:rgba(255,255,255,.92);font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.5)", wk ? "This week" : "On this day") : null, big, sub])])]);
     if (list.length > 1) live(root, 20000, function () { var q = list[dayIndex(list.length, 20)]; img.style.backgroundImage = cssImg(q.src); big.textContent = say(q); if (sub) sub.textContent = under(q); });
   };
   CR.memory = R.memory;
@@ -3815,6 +3916,7 @@
     if (hide) hideIt(true);
     // night and day change while the home is up (sunset at 7:28pm): looked at again each minute
     if (st.show === "night" || st.show === "day") live(root, 60000, function () { var h = st.show === "night" ? !nightNow(st, env) : nightNow(st, env); if (h !== root.hasAttribute("data-hidden")) hideIt(h); });
+    if (digitsOn(env)) { root.__digits = true; arabiseNode(root); }
     return root;
   }
   // Smart stack: one place, up to 10 widgets taking turns; focused it stops, Left and Right flick it
