@@ -89,6 +89,95 @@ class Page(unittest.TestCase):
         pg.click("#tidy-skip")
         uh.reach_done(pg, timeout=30000)
 
+    def test_compatibility_preview_download_needs_no_install_or_account(self):
+        import json
+        from pathlib import Path
+        from couchtv_setup import compatibility
+
+        h = uh.Harness()
+        pg = self.open(h)
+        self.to_plan(pg)
+        self.assertEqual(pg.locator("#compatibility-plan").count(), 1)
+        before = list(h.tvs[-1].log)
+        pg.click("#compatibility-plan")
+        self.assertIn("Nothing is sent", pg.inner_text("section[data-step=compatibility]"))
+        self.assertTrue(pg.is_disabled("#compatibility-save"))
+        pg.click("#compatibility-read")
+        pg.wait_for_selector("#compatibility-save:enabled")
+        pg.click('section[data-step="compatibility"] details > summary')
+        preview = json.loads(pg.inner_text("#compatibility-text"))
+        compatibility.validate_report(preview)
+        with pg.expect_download() as downloaded:
+            pg.click("#compatibility-save")
+        download = downloaded.value
+        self.assertEqual(download.suggested_filename, "couch-tv-compatibility.json")
+        self.assertEqual(json.loads(Path(download.path()).read_text(encoding="utf-8")), preview)
+        added = h.tvs[-1].log[len(before):]
+        self.assertEqual(set(added), set(compatibility.READS.values()))
+        self.assertNotIn("/api/setup", h.log)
+        self.assertNotIn("/api/health/send", h.log)
+        self.assertFalse(any("install" in c.lower() for c in added))
+        self.assertFalse(any(not u.startswith(h.url) for u in self.requests))
+
+    def test_compatibility_back_discards_an_in_flight_report(self):
+        from couchtv_setup import compatibility
+        from test_compatibility import ReportTv
+
+        pg = self.open(uh.Harness())
+        self.to_plan(pg)
+        self.assertEqual(pg.locator("#compatibility-plan").count(), 1)
+        pg.click("#compatibility-plan")
+        pending = []
+        pg.route("**/api/compatibility/preview", lambda route: pending.append(route))
+        with pg.expect_request("**/api/compatibility/preview"):
+            pg.click("#compatibility-read")
+        pg.click("#back")
+        self.assertEqual(len(pending), 1)
+        with pg.expect_request_finished(lambda request: request.url.endswith("/api/compatibility/preview")):
+            pending[0].fulfill(json={"report": compatibility.collect(ReportTv(), {})})
+        pg.wait_for_selector('section[data-step="plan"]:not([hidden])')
+        self.assertEqual(step(pg), "plan")
+        self.assertEqual(pg.text_content("#compatibility-text"), "")
+        self.assertTrue(pg.locator("#compatibility-save").is_disabled())
+        pg.click("#compatibility-plan")
+        self.assertEqual(pg.inner_text("#compatibility-text"), "")
+        self.assertTrue(pg.is_disabled("#compatibility-save"))
+
+    def test_power_on_is_its_own_screen_after_tidy_and_the_sleep_test_is_asked_first(self):
+        pg = self.open(uh.Harness(power_manual=True))
+        self.to_plan(pg)
+        self.assertTrue(pg.is_checked("#sleep-test"))
+        self.assertIn("turn off and on for a moment", pg.inner_text("section[data-step=plan]"))
+        pg.click("#plan-details > summary")
+        shown = pg.inner_text("#plan-details").lower()
+        for part in ("display over other apps", "home button watch", "power on setting", "sleep and wake", "keep this computer on"):
+            self.assertIn(part, shown)
+        pg.click("#setup-go")
+        pg.wait_for_selector('section[data-step="tidy"]:not([hidden])', timeout=30000)
+        pg.click("#tidy-skip")
+        pg.wait_for_selector('section[data-step="poweron"]:not([hidden])', timeout=30000)
+        self.assertIn("Power on behaviour", pg.inner_text("#power-words"))
+        self.assertNotIn("Power on behaviour", pg.inner_text("#done-autostart"))
+        pg.click("#power-go")
+        uh.reach_done(pg, timeout=30000)
+
+    def test_power_screen_opens_on_the_tv_with_one_short_line_and_can_open_again(self):
+        h = uh.Harness(power_manual=True)
+        pg = self.open(h)
+        self.to_plan(pg)
+        pg.click("#setup-go")
+        pg.wait_for_selector('section[data-step="tidy"]:not([hidden])', timeout=30000)
+        pg.click("#tidy-skip")
+        pg.wait_for_selector('section[data-step="poweron"]:not([hidden])', timeout=30000)
+        pg.wait_for_function("document.getElementById('power-words').textContent.indexOf('then press Back') > 0", timeout=10000)
+        self.assertEqual(len(h.power_opened), 1)
+        self.assertIn("Home screen", pg.inner_text("#power-words"))
+        pg.click("#power-again")
+        pg.wait_for_timeout(400)
+        self.assertEqual(len(h.power_opened), 2)
+        pg.click("#power-go")
+        uh.reach_done(pg, timeout=30000)
+
     def no_sideways_scroll(self, pg, label):
         over = pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         self.assertLessEqual(over, 0, f"{label}: the page scrolls sideways by {over}px")
@@ -580,7 +669,7 @@ class Page(unittest.TestCase):
         pg.click("#setup-start")
         pg.wait_for_selector("#find-help:not([hidden])")
         self.assertEqual(pg.locator("#found .tvc").count(), 0)
-        self.assertIn("No TV found yet.", visible_text(pg))
+        self.assertIn("No TV found.", visible_text(pg))
         pg.click("#nohere-go")
         pg.wait_for_selector('section[data-step="nohere"]:not([hidden])')
         self.assertTrue(pg.is_visible("#ip"))
@@ -623,18 +712,20 @@ class Page(unittest.TestCase):
 
     def test_a_tv_that_needs_the_helper_keeps_its_action(self):
         rows = [uh.row("192.0.2.61", "Den TV", "other", other="Tizen", android=False),
-                uh.row("192.0.2.62", "Other TV", "other", other="VIDAA", android=False)]
+                uh.row("192.0.2.62", "Other TV", "other", other="VIDAA", android=False),
+                uh.row("192.0.2.63", "Odd TV", "other", other="Somethingelse", android=False)]
         pg = self.open(uh.Harness(rows=rows))
         pg.click("#setup-start")
         pg.wait_for_selector("#found .tvc")
         self.assertIn("Needs the Helper", pg.locator("#found .tvc").nth(0).inner_text())
-        pg.get_by_role("button", name="Set up the helper").click()
+        pg.get_by_role("button", name="Set up the helper").first.click()
         self.assertEqual(step(pg), "helper-tv")
         self.assertIn("Your Samsung TV needs the helper.", pg.inner_text("#helper-tv-title"))
         pg.click("#back")
         self.assertEqual(step(pg), "find")
-        self.assertIn("Found. Can't install from here yet", pg.locator("#found .tvc").nth(1).inner_text())
-        self.assertEqual(pg.locator("#found .tvc").nth(1).get_by_role("link", name="Open the guide").count(), 1)
+        self.assertIn("Needs the Helper", pg.locator("#found .tvc").nth(1).inner_text())      # VIDAA now has the helper too
+        self.assertEqual(pg.locator("#found .tvc").nth(1).get_by_role("button", name="Set up the helper").count(), 1)
+        self.assertEqual(pg.locator("#found .tvc").nth(2).get_by_role("link", name="Open the guide").count(), 1)
 
     def test_the_address_box_is_on_the_help_page(self):
         pg = self.open(uh.Harness(rows=[]))

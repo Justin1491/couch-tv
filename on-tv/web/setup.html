@@ -136,6 +136,8 @@
   .step output { flex: 1; text-align: center; font-size: 20px; font-weight: 700; }
   .steps { margin: 8px 0; padding-left: 22px; } .steps li { color: var(--ink); margin: 6px 0; }
   .note { font-size: 14px; color: var(--dim); background: #1b1810; border: 1px solid #3a3220; border-radius: 10px; padding: 8px 10px; margin-top: 10px; }
+  .credit { font-size: 12px; line-height: 1.4; color: var(--dim); margin: 8px 0 0; }
+  .credit a { color: inherit; text-decoration: underline; }
   .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 10px; margin-top: 8px; }
   .gapp { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 0; margin: 0; min-height: 0; color: var(--ink); font-size: 12px; font-weight: 500; touch-action: none; }
   .gapp .ic { width: 64px; height: 64px; border-radius: 14px; overflow: hidden; background: #2a2a31; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: #fff; }
@@ -198,6 +200,7 @@
     <div class="places" id="town-list" role="list"></div>
     <div class="msg" id="town-msg" role="status"></div>
     <p>Only the town name you type goes to Open-Meteo, the free weather service the TV already uses. The TV keeps the town, never a street.</p>
+    <p class="credit"><a href="https://www.geonames.org/" target="_blank" rel="noopener">Location data based on GeoNames</a><br><a href="https://open-meteo.com/" target="_blank" rel="noopener">Place search by Open-Meteo.com</a></p>
   </section>
 
   <section class="card" id="people">
@@ -449,6 +452,8 @@
 </div>
 <!-- the Matter card's words in the TV's language (tv-home/web/matter-words.js) -->
 <script src="/tv/matter-words.js"></script>
+<!-- Scan the QR code: reads a photo of the Matter QR code (jsqr.js, Apache 2.0, is loaded only when a photo is read) -->
+<script src="/tv/matter-scan.js"></script>
 <script>
   var $ = function (id) { return document.getElementById(id); };
   // words shown in the page: escaped, so "Fish & chips" stays "Fish & chips"
@@ -471,7 +476,9 @@
   function say(id, text) { $(id).textContent = text || ''; }
   var SETTINGS = null;
 
-  // ---------------- town: the same Open-Meteo place search the TV's Home settings, Location uses ----------------
+  // the credits shown next to every town search (GeoNames is CC BY 4.0, Open-Meteo asks for a credit)
+  var TOWN_CREDIT = '<p class="credit"><a href="https://www.geonames.org/" target="_blank" rel="noopener">Location data based on GeoNames</a><br><a href="https://open-meteo.com/" target="_blank" rel="noopener">Place search by Open-Meteo.com</a></p>';
+  // ---------------- town: the same Open-Meteo place search the TV's widget place setting (placeRows) uses ----------------
   function placeLabel(pl) { return pl ? [pl.name, pl.area].filter(Boolean).join(', ') : ''; }
   function placeArea(r) {
     var out = [];
@@ -868,7 +875,7 @@
       return '<p>' + esc(s.label) + ': <span class="now">' + esc(s.words) + '</span></p>' +
         '<label for="' + id + '">Search for ' + (s.coast ? 'a beach, or the town by it' : 'a town or suburb') + '</label><input id="' + id + '" type="search" autocomplete="off" enterkeyhint="search" data-wq="1"' + data + ' placeholder="Type at least 2 letters">' +
         '<div class="places" data-wl="' + esc(w.key) + '" role="list"></div>' + back +
-        '<p>Only the name you type goes to Open-Meteo, the free weather service the TV already uses. The TV keeps the place, never a street.</p>';
+        '<p>Only the name you type goes to Open-Meteo, the free weather service the TV already uses. The TV keeps the place, never a street.</p>' + TOWN_CREDIT;
     }
     // a device (an aircon room, a camera, the switches) picks from what the TV already shows from Home
     // Assistant, handed over with the setting; with nothing there yet, where to set it up
@@ -1187,7 +1194,7 @@
       return '<div class="q">' + esc(s.label) + '</div><div class="step"><button type="button" class="quiet" data-step="-1"' + d + ' aria-label="Less">−</button><output data-out="' + i + '">' + esc(String(v)) + '</output><button type="button" class="quiet" data-step="1"' + d + ' aria-label="More">+</button></div>' + help;
     }
     if (s.type === 'place') {
-      return '<div class="q"><label for="gs-' + i + '">' + esc(s.label) + '</label></div><p class="help">' + esc(s.words || '') + '</p><input id="gs-' + i + '" type="search" autocomplete="off" enterkeyhint="search" data-wq="1"' + d + ' placeholder="Type at least 2 letters"><div class="places" data-wl="' + i + '" role="list"></div>';
+      return '<div class="q"><label for="gs-' + i + '">' + esc(s.label) + '</label></div><p class="help">' + esc(s.words || '') + '</p><input id="gs-' + i + '" type="search" autocomplete="off" enterkeyhint="search" data-wq="1"' + d + ' placeholder="Type at least 2 letters"><div class="places" data-wl="' + i + '" role="list"></div>' + TOWN_CREDIT;
     }
     if (s.type === 'zone') {
       var zones = []; try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = []; }
@@ -1329,7 +1336,7 @@
     if (need === 'town') {
       var pl = s.settings && s.settings.place;
       return '<div class="q">Town (all weather widgets)</div><p class="help">' + esc(pl && pl.name ? gw('Now: {town}', { town: placeLabel(pl) }) : 'Not set yet.') + '</p>' +
-        '<input id="g-town" type="search" autocomplete="off" enterkeyhint="search" placeholder="Type at least 2 letters" aria-label="Search for your town or suburb"><div class="places" id="g-places" role="list"></div>';
+        '<input id="g-town" type="search" autocomplete="off" enterkeyhint="search" placeholder="Type at least 2 letters" aria-label="Search for your town or suburb"><div class="places" id="g-places" role="list"></div>' + TOWN_CREDIT;
     }
     if (need === 'photos') {
       var n = photoList().length;
@@ -1531,7 +1538,7 @@
     $('home-note').textContent = !on ? 'The TV keeps its own home until you choose. Everything else on this page works either way.'
       : held || (h.fire_tv && h.watch) ? 'Press Home on the TV remote to check.'
       : h.fire_tv ? 'On a Fire TV, Keep Couch TV on Home brings it back. It is in the Home button version of Couch TV: switch on Couch TV home watch in the TV\'s Settings, Accessibility.'
-      : 'Press Home on the TV remote. If the TV asks which app to use, pick Couch TV with the TV remote, then Always (or Set as default). The TV asks that itself; a phone cannot answer it.';
+      : 'Press Home on the TV remote. If the TV asks which app to use, pick Couch TV with the TV remote, then Always (or Set as default). The TV asks that itself, so answer it with the TV remote.';
     $('home-on').style.display = on ? 'none' : '';
     $('home-off').style.display = on && MODE !== 'launcher' ? '' : 'none';
   }
@@ -1685,22 +1692,22 @@
         .catch(function (e) { say('matter-msg', mtErr(e)); });   // a name that would hide it: the reason opens_house
     }
   };
-  // a photo of a QR code, read on this phone where the browser can (Chrome on Android); the code is
-  // only put in the box, nothing is sent until Add
-  if ('BarcodeDetector' in window) {
-    $('matter-scan').style.display = '';
-    $('matter-photo').onchange = function () {
-      var f = this.files && this.files[0];
-      if (!f) return;
-      say('matter-msg', mw('reading'));
-      createImageBitmap(f).then(function (img) { return new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img); }).then(function (found) {
-        var t = (found || []).map(function (x) { return x.rawValue; }).filter(function (v) { return /^MT:/.test(v); })[0];
-        if (t) { $('matter-code').value = t; say('matter-msg', mw('got')); }
-        else say('matter-msg', mw('no_qr'));
-      }).catch(function () { say('matter-msg', mw('bad_photo')); });
-      this.value = '';
-    };
-  }
+  // Scan the QR code: a photo of the Matter QR code, read on this phone (tv-home/web/matter-scan.js: the
+  // browser's own reader where it has one, else jsQR). This page is plain http, so there is no live camera;
+  // a file input with capture opens the camera app instead, on iPhone and Android. The code is only put in
+  // the box, nothing is sent until Add.
+  $('matter-scan').style.display = '';
+  $('matter-photo').onchange = function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    say('matter-msg', mw('reading'));
+    var S = window.CouchMatterScan;
+    (S ? S.read(f) : Promise.resolve({ ok: false, error: 'bad_photo' })).then(function (r) {
+      if (r.ok) { $('matter-code').value = r.code; say('matter-msg', mw('got')); }
+      else say('matter-msg', mw(r.error));
+    }, function () { say('matter-msg', mw('bad_photo')); });
+    this.value = '';
+  };
 
   // ---------------- this TV ----------------
   function showAdb(a) {
@@ -1708,7 +1715,7 @@
     if (a.connected) { s.className = 'status ok'; s.textContent = 'The phone can press keys.'; }
     else if (a.state === 'waiting_for_allow' || a.state === 'connecting') { s.className = 'status'; s.textContent = 'On the TV\'s "Allow USB debugging?", tick Always allow, then Down, Left, press Allow.'; }
     else if (a.unanswered) { s.className = 'status bad'; s.textContent = 'No answer. If the TV never asked "Allow USB debugging?", restart it and retry.'; }
-    else { s.className = 'status bad'; s.textContent = 'The phone can\'t press keys yet.' + (a.error ? ' ' + a.error : ''); }
+    else { s.className = 'status bad'; s.textContent = 'One more step lets the phone press keys.' + (a.error ? ' ' + a.error : ''); }
   }
   // Who serves this page. The on-TV app (no mode): everything. A home computer ("bridge", for a Samsung,
   // LG, Roku or any TV it runs): the TV's own name, Ask AI, the TV's keys, updates and phones are set up on
@@ -1772,7 +1779,7 @@
         $('pw-on').checked = !!j.patchwall_replace;
         $('pw-state').textContent = j.watch ? '' : j.watch_apk
           ? 'Keep Couch TV on Home is off: switch on Couch TV home watch in the TV\'s Settings, Accessibility.'
-          : 'This version of Couch TV can\'t keep the Home button: Google Play Protect blocks that part in apps put on from a phone. To get it, put the Home button version (couch-tv-ontv-watch.apk) on from a computer (the steps are on the help page: couchtv.joshuaseage.com/help/home-button), then switch on Couch TV home watch in the TV\'s Settings, Accessibility.';
+          : 'This version of Couch TV keeps the Home button only when it is put on from a computer: Google Play Protect blocks that part in apps put on from a phone. To get it, put the Home button version (couch-tv-ontv-watch.apk) on from a computer (the steps are on the help page: couchtv.joshuaseage.com/help/home-button), then switch on Couch TV home watch in the TV\'s Settings, Accessibility.';
       }
       showAsk(j.ask);
       showPhones(j);
@@ -1931,9 +1938,9 @@
   // Couch TV version: the same update as the TV's Home settings, Updates (Update.kt). With the TV's own
   // ADB connected, Update to installs it; otherwise the steps, and the help page for them.
   var UPD_ERR = {
-    net: "Can't reach GitHub. Check the TV's Wi-Fi and try again.",
+    net: "Couch TV is not reaching GitHub. Check the TV's Wi-Fi and try again.",
     bad: 'The download did not check out, so nothing was installed.',
-    other_key: 'This copy of Couch TV was built on another computer, so it cannot take this update.',
+    other_key: 'This copy of Couch TV was built on another computer, so this update needs the computer steps.',
     space: 'Not installed: the TV is short of space. Free some space on the TV, then try again.',
     adb: 'Couch TV lost its connection to this TV, so nothing was installed. Try again, or use the steps below.',
     failed: 'Android did not install the update. Nothing changed.'

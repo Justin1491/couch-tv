@@ -82,7 +82,7 @@ class MainActivity : Activity() {
     private var loadFailed = false
     private var probing = false
     @Volatile private var offline = false   // showing the saved copy because the computer is off
-    private var resumed = false
+    @Volatile private var resumed = false
     private val loading = HomeLoadPolicy()
     private var remoteAttempt = 0
     private var deadline: Runnable? = null
@@ -126,6 +126,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         shown = java.lang.ref.WeakReference(this)
+        runCatching { WakeReturn.noteStart(this, intent) }   // a start the person made (Home, a launcher, am start) is told apart from our own reopen
         CrashGuard.install(this)
         restoreTimeout()   // a press left the screen timeout short: put it back
         // apply.sh starting the home on purpose (new settings) is always a fresh try.
@@ -220,6 +221,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        runCatching { WakeReturn.noteStart(this, intent) }
         startOf(intent, null)?.let { (i, act) ->
             if (act == StartRules.Do.TAKE) take(i, starting = false) else if (act == StartRules.Do.ASK) ask(i)
             return
@@ -244,6 +246,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        WakeReturn.oursResumed(this)
         WakeMask.homeChanged()
         // the page's timers and script were paused while another app or the screensaver was in front
         web?.resumeTimers(); web?.onResume()
@@ -257,13 +260,19 @@ class MainActivity : Activity() {
         }
         tryRecoveredServer()
         if (pageReady) js("window.tv && tv.resume()")
-        if (pageReady && !offline) {
-            // the computer may have gone off while the page was open: then the saved copy takes over
+        if (pageReady && offline && alone()) {
+            // option A: the built-in copy is the home, nothing to look for
+        } else if (pageReady && !offline) {
+            // the computer may have gone off while the page was open: then the saved copy takes over. After a wake the
+            // TV's Wi-Fi can take some seconds to come back, so keep looking for a while first (WakeRules.reachableWithin)
             val base = prefs.getString("bridge", null)
-            if (base != null && hasOffline()) io.execute {
-                if (!reachable(base)) main.post { if (resumed && !offline) { showOffline(); later(OFFLINE_RETRY_MS) } }
-            }
-        } else if ((offline && !alone()) || fallback != null) connect()
+            // its own thread: up to 15 s of looking must not hold up the io queue (apps, Watch Next, the inbox)
+            if (base != null && hasOffline()) Thread {
+                val there = WakeRules.reachableWithin({ reachable(base) }, { Thread.sleep(it) }, { android.os.SystemClock.elapsedRealtime() },
+                    { resumed && !offline })
+                if (!there) main.post { if (resumed && !offline) { showOffline(); later(WakeRules.OFFLINE_SOON_MS) } }
+            }.start()
+        } else if (offline || fallback != null) connect()
         if (appCache == null) io.execute { warmApps() }   // otherwise the package receiver below keeps the list fresh
         io.execute { watchNextCache = readWatchNext().toString() }   // off the page's thread: TV.watchNext() answers from here
         Updater.resumed(this)   // the daily look for a new release (Home settings, Updates)
@@ -288,6 +297,7 @@ class MainActivity : Activity() {
         super.onPause()
         resumed = false
         discardRecovery()
+        WakeReturn.oursPaused(this)
         wakeFrame = null
         try {
             val lp = window.attributes
@@ -737,6 +747,9 @@ class MainActivity : Activity() {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.textZoom = 100
+        // a bridge served over https (#403): without this the WebView blocks the page's http://tvos.invalid
+        // pictures (app icons, Keep watching, photos) before shouldInterceptRequest can answer them
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         addJavascriptInterface(Native(), "TVOS")
         addJavascriptInterface(HaPage(this@MainActivity, this), "TVHA")   // smart home, see HaPage.kt
         addJavascriptInterface(MatterPage(this@MainActivity, this), "TVMATTER")   // Matter devices, see MatterPage.kt
@@ -1087,6 +1100,37 @@ class MainActivity : Activity() {
         /** Is couch-tv the home? "held", "google_tv" (explain the Home button watch) or "ask" (HomeRole.kt, #98). */
         @JavascriptInterface
         fun homeState(): String = HomeRole.state(this@MainActivity)
+
+        /** Step 1's plain "When you switch the TV on" line (WakeRules.switchOnLine): what this TV will really do. */
+        @JavascriptInterface
+        fun switchOnLine(): String = try {
+            val google = runCatching { packageManager.getPackageInfo(WakeRules.GOOGLE_TV_HOME, 0); true }.getOrDefault(false)
+            WakeRules.switchOnLine(WakeReturn.means(this@MainActivity), google, WakeReturn.enabled(this@MainActivity))
+        } catch (e: Exception) { "" }
+
+        /** Home settings, Open Couch TV when the TV comes on (WakeReturn): is it on? */
+        @JavascriptInterface
+        fun wakeOn(): Boolean = WakeReturn.enabled(this@MainActivity)
+
+        /** Home settings, This TV, Running: is a computer with Couch TV Setup looking after this TV right now (couchtv_helper_seen is fresh) and the TV's own switch On? With the switch Off nothing opens Couch TV, so the row must not say it does. */
+        @JavascriptInterface
+        fun helperSeen(): Boolean = runCatching { WakeReturn.helperFresh(this@MainActivity) && WakeReturn.enabled(this@MainActivity) }.getOrDefault(false)
+
+        @JavascriptInterface
+        fun setWakeOn(on: Boolean): Boolean {
+            WakeReturn.setEnabled(this@MainActivity, on)
+            if (on) runCatching { FireWatch.clearDeclined(this@MainActivity) }   // asked for again: the watch is wanted again (row 24)
+            return on
+        }
+
+        /** Home settings, Keep debugging on (KeepDebugging): null-safe "on", "off", or "" where a computer never granted it. */
+        @JavascriptInterface
+        fun debugKeep(): String = runCatching {
+            if (!KeepDebugging.granted(this@MainActivity)) "" else if (KeepDebugging.wanted(this@MainActivity)) "on" else "off"
+        }.getOrDefault("")
+
+        @JavascriptInterface
+        fun setDebugKeep(on: Boolean): Boolean { KeepDebugging.setWanted(this@MainActivity, on); return on }
 
         /** Asks Android to make couch-tv the home (its own chooser). False when this TV has none. */
         @JavascriptInterface
@@ -1617,10 +1661,19 @@ class MainActivity : Activity() {
         val open = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/webp"))
-        if (packageManager.resolveActivity(open, 0) != null) return open
         val get = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        return if (packageManager.resolveActivity(get, 0) != null) get else null
+        return withRealPicker(open) ?: withRealPicker(get)
+    }
+
+    /** The intent, if something other than a placeholder answers it (#382). With a placeholder beside one real
+     *  picker, that picker is named, so Android does not ask which of the two to use. */
+    private fun withRealPicker(i: Intent): Intent? {
+        val all = packageManager.queryIntentActivities(i, 0).map { it.activityInfo }
+        val real = all.filterNot { isPlaceholderPicker(it.packageName) }
+        if (real.isEmpty()) return null
+        if (real.size == 1 && all.size > 1) i.setClassName(real[0].packageName, real[0].name)
+        return i
     }
 
     private val photoDir get() = java.io.File(filesDir, "photos").apply { mkdirs() }
@@ -1699,10 +1752,13 @@ class MainActivity : Activity() {
     /**
      * An input list screen, if this TV has one. Makers name it differently, so each guess is checked
      * with resolveActivity: a wrong guess is skipped and, with none left, the Input button is hidden.
+     * CVTE TVs (StarSat and other Droidlogic builds) have no list, only their own player on the last
+     * used input: its action, then the TifLauncher app, which has no TV launcher entry (#320).
      */
     private fun inputsIntent(): Intent? = INPUT_ACTIONS.asSequence()
         .map { Intent(it) }
         .firstOrNull { packageManager.resolveActivity(it, 0) != null }
+        ?: try { packageManager.getLaunchIntentForPackage(CVTE_TIF_LAUNCHER) } catch (e: Exception) { null }
 
     /** HDMI and the other passthrough inputs Android lists, minus any the TV's owner hid. */
     private fun passthroughInputs(): List<TvInputInfo> = try {
@@ -2526,8 +2582,10 @@ class MainActivity : Activity() {
             "android.settings.TV_INPUT_SETTINGS",           // some Android TV builds
             "com.android.tv.action.VIEW_INPUTS",            // the Live Channels input picker
             "com.google.android.tv.action.VIEW_INPUTS",
-            "android.media.tv.action.SETUP_INPUTS"          // the system list of TV inputs
+            "android.media.tv.action.SETUP_INPUTS",         // the system list of TV inputs
+            "com.cvte.intent.ACTION_TIF_PLAYER"             // CVTE's input player, on the last input (#320)
         )
+        private const val CVTE_TIF_LAUNCHER = "com.cvte.tiflauncher"
         private const val MAX_PHOTOS = 50   // same as MAX_PHOTOS in tv-home/web/app.js and bridge/server.py
         private const val RETRY_MS = 15_000L
         private const val OFFLINE_RETRY_MS = 60_000L   // looking for the bridge while the saved copy shows

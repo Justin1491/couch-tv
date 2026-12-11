@@ -128,7 +128,7 @@
   // kids flag, a colour, a small photo), the town and the guest Wi-Fi. It is untrusted like the rest of the answer: read
   // here into a plain, checked copy or dropped. It is never part of the design, so no export or share of
   // the design can carry it. The store hands it over once (the first fetch of the code), so the TV keeps
-  // it: held here (HOME_KEY) until app.js applies it to Home settings, People and Location.
+  // it: held here (HOME_KEY) until app.js applies it to Home settings, People and the home's town.
   var HOME_KEY = "couchtv.home.pack", PHOTO_MAX = 56000;   // 40 KB of JPEG as base64, plus a little
   function num(v, lo, hi) { return typeof v === "number" && isFinite(v) && v >= lo && v <= hi; }
   function round2(v) { return Math.round(v * 100) / 100; }
@@ -542,7 +542,7 @@
   // does (app.js newPersonId), so a person who lost the mark on the way through a bridge is still known.
   function fromAccount(p) { return !!p && (p.src === "account" || (typeof p.id === "string" && p.id.indexOf("p_") === 0)); }
   // What the TV keeps after a pack, worked out without touching anything (app.js stores the answer).
-  // now: { people: the TV's list [{id, name, kid?, colour?, guest?, src?}], place: Home settings' Location
+  // now: { people: the TV's list [{id, name, kid?, colour?, guest?, src?}], place: the home's town
   // (or null), account: what the last pack left ({ rev, people: [{id, name, kids, colour, photo}], town })
   // or null }. Answers null when the pack is older than the one already applied, else { people, place,
   // account }: the account's people first, in its order, then the ones added on this TV; the account wins
@@ -647,7 +647,7 @@
     clock: "The TV's clock says {year}. A wrong date stops secure connections: set the date and time in the TV's settings, then try again.",
     timeout: "The design server did not answer in 15 seconds. Check the TV's internet, then try again.",
     // GitHub's download host is on Let's Encrypt too, so a Couch TV without the fix cannot update itself on Android 7.0
-    android7: "Could not connect securely to the design server. On Android 7.0 that needs a Couch TV newer than 0.13.24. Install it from a computer or a USB stick: older versions cannot download updates on Android 7.0.",
+    android7: "Could not connect securely to the design server. On Android 7.0 that needs a Couch TV newer than 0.13.24. Install it from a computer or a USB stick: older versions do not download updates on Android 7.0.",
     connect: "Could not connect to the design server. Check the TV is online. If it is, check the TV's date and time: a wrong clock stops secure connections."
   };
   var CLOCK_FLOOR = 2026;   // this code was written in 2026: a TV clock before that is wrong
@@ -738,7 +738,9 @@
     return JSON.stringify(body);
   }
 
-  function get(typed) {
+  // homeOnly: a TV that just linked itself (account-link.js) takes the home pack that rides with its account's design
+  // code, and keeps the design it has: linking is not asking for a new design (a design sent later comes as usual)
+  function get(typed, homeOnly) {
     var code = readCode(typed), b = base();
     if (!code) return Promise.reject(fail("nocode"));
     if (!b || typeof fetch !== "function") return Promise.reject(fail("offline"));
@@ -759,7 +761,7 @@
     }, function () { clearTimeout(timer); throw netFail(fail, 0, timedOut); }).then(function (text) {
       var d = accept(text);
       if (!d) throw fail("bad");
-      arrived(d);
+      if (!homeOnly) arrived(d);
       // Your home comes only with a design that was good and kept: a bad design leaves no half a home
       var j = parse(text);
       holdHome(j ? readHome(j.home) : null);
@@ -790,9 +792,19 @@
       throw e;
     });
   }
-  // whether this TV holds a link to a Couch TV Studio account (the link itself never reaches the page)
-  function linked() { var T = window.TVOS; try { return !!(T && T.accountLinked && T.accountLinked()); } catch (e) { return false; } }
-  function unlink() { var T = window.TVOS; try { return !!(T && T.unlinkAccount && T.unlinkAccount()); } catch (e) { return false; } }
+  // whether this TV holds a link to a Couch TV Studio account (the link itself never reaches the page). A TV whose
+  // launcher keeps no link (Samsung, LG: no TVOS.accountLinked) links itself instead (account-link.js).
+  function webLink() { var W = window.CouchAccountLink; return W && W.can && W.can() ? W : null; }
+  function linked() {
+    var T = window.TVOS, W = webLink();
+    if (W) return W.linked();
+    try { return !!(T && T.accountLinked && T.accountLinked()); } catch (e) { return false; }
+  }
+  function unlink() {
+    var T = window.TVOS, W = webLink();
+    if (W) return W.unlink();
+    try { return !!(T && T.unlinkAccount && T.unlinkAccount()); } catch (e) { return false; }
+  }
   // ---- The account's TV inbox (DREAM-SETUP-BUILD.md, "TV inbox"): Send to Living room TV, no code ----
   // The app asks it (AccountLink.kt, the link stays in Kotlin) and hands the page only a state, one CTV1
   // code and its title. Read again here as untrusted. inboxDelay: seconds to the next look by itself (0: stop).
@@ -890,7 +902,9 @@
   function hostOf(u) { var m = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?)\//i.exec(String(u || "")); return m ? m[1].toLowerCase() : ""; }
   function lockImages(ownLinks, ownVideo) {
     if (!kept() || !document.head) return false;
-    var src = ["'self'", "data:", "blob:", "http://tvos.invalid", "https://images.justwatch.com", "https://i.scdn.co"];
+    // now playing art: Spotify's own (i.scdn.co), or the iTunes Search cover (isN-ssl.mzstatic.com) Music.lookup
+    // and the bridge give for other music (#402)
+    var src = ["'self'", "data:", "blob:", "http://tvos.invalid", "https://images.justwatch.com", "https://i.scdn.co", "https://*.mzstatic.com"];
     var b = base(); if (b) src.push(b);
     (ownLinks || []).forEach(function (u) { var h = hostOf(u); if (h && src.indexOf(h) < 0) src.push(h); });
     var media = mediaSources(ownVideo);

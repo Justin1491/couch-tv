@@ -79,8 +79,9 @@ try {
     W("grid", "appgrid", [0, 6, 6, 4], { apps: apps(9) })
   ]);
   const wide = await layout(page, "wide"), half = await layout(page, "half"), eight = await layout(page, "eight"), twelve = await layout(page, "twelve"), three = await layout(page, "three"), grid = await layout(page, "grid");
-  ok(rows(wide).join() === "6" && wide.apps[0].w >= 100 && !wide.label, "12 by 2, 6 apps: one row of big apps (" + Math.round(wide.apps[0].w) + " px, was about 62), the name gives way");
-  ok(rows(half).join() === "4" && half.apps[0].w >= 100, "6 by 2, 4 apps: one row, " + Math.round(half.apps[0].w) + " px (was about 60)");
+  // The boxed layout keeps room for the folder name and an inset around the icon row.
+  ok(rows(wide).join() === "6" && wide.apps[0].w >= 90 && wide.label, "12 by 2, 6 apps: one row of big apps (" + Math.round(wide.apps[0].w) + " px) with the name visible");
+  ok(rows(half).join() === "4" && half.apps[0].w >= 90 && half.label, "6 by 2, 4 apps: one row of big apps (" + Math.round(half.apps[0].w) + " px) with the name visible");
   ok(rows(eight).join() === "4,4" && eight.label, "6 by 4, 8 apps: rows of " + rows(eight).join(", ") + " (was 3, 1, 3, 1), the name kept");
   ok(rows(twelve).every((k, i, a) => i === a.length - 1 || k === a[0]) && twelve.apps[0].w >= 75, "8 by 4, 12 apps: even rows " + rows(twelve).join(", ") + " at " + Math.round(twelve.apps[0].w) + " px");
   ok(rows(three).join() === "3,1", "Apps across 3 is exactly 3: " + rows(three).join(", "));

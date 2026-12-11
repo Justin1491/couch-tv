@@ -126,6 +126,9 @@ object FireHome {
     private val notScreens = setOf("android", "com.android.systemui", "com.google.android.inputmethod.latin")
     @Volatile private var lastPkg: String? = null
     @Volatile private var amazonHomeInFront = false
+    @Volatile private var otherHomeInFront = false   // a Google TV or maker home (homeClasses), for the check after a jump (#332)
+    @Volatile private var followUps = 0
+    private const val MAX_FOLLOW_UPS = 3   // a TV that keeps refusing the jump is not fought every 1.2 s for ever
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
     fun seen(pkg: String?, cls: String?) {
         if (pkg == null || pkg in notScreens) return
@@ -133,7 +136,10 @@ object FireHome {
             recentsAt = android.os.SystemClock.elapsedRealtime()
         }
         lastPkg = pkg
+        runCatching { WakeReturn.seen(App.instance, pkg) }
         amazonHomeInFront = isAmazonHome(pkg, cls)
+        otherHomeInFront = !amazonHomeInFront && pkg != BuildConfig.APPLICATION_ID && cls != null && cls in homeClasses
+        followUps = 0   // a new screen: the checks after the next jump start again
     }
 
     /** Screen on or boot. The 2 s wait lets the TV bring its input back first (1.1 s after screen-on on the MiTV-AXFR0). */
@@ -204,7 +210,7 @@ object FireHome {
     /** Cheap to call often: starts the watcher once, only while it is wanted. */
     fun poke() {
         if (!wanted) return
-        selfEnableWatch()
+        if (!SelfRepair.declined(App.instance)) selfEnableWatch()   // never against the person turning it off in Accessibility
         if (WatchService.connected) return   // event-driven: nothing to poll
         if (!(usageAllowed || Adb.everAllowed || Adb.paired)) return
         synchronized(lock) {
@@ -219,6 +225,7 @@ object FireHome {
      * computer), switch the accessibility watcher on, and back on when an update or a settings
      * reset switches it off.
      */
+    fun selfEnableWatchNow() = selfEnableWatch()
     private fun selfEnableWatch() {
         val c = App.instance
         // Play: only the person switches the watch on, in Android's settings, after the disclosure (PlayRules)
@@ -327,13 +334,26 @@ object FireHome {
         }
         lastJump = now
         bringForward()
+        // #332, a TCL Google TV: LauncherX restarted itself 15 ms after the jump and won. Home presses
+        // after that bring no new window event (LauncherX is already in front), so Home stayed on
+        // Google TV. Look once more after the gap, whatever the watch saw in between.
+        recheck.removeCallbacks(again)
+        recheck.postDelayed(again, JUMP_GAP_MS)
     }
     private const val JUMP_GAP_MS = 1200L
     private const val FRONT_CHECK_MS = 800L   // Android 10: how long to wait before checking the move worked
     private const val APP_SWITCH_MS = 5_500L  // Android 9 and older: just past the 5 s app-switch delay
     private const val USAGE_LOOKBACK_MS = 20_000L   // how far back each usage poll looks for late events
     private val recheck = android.os.Handler(android.os.Looper.getMainLooper())
-    private val again = Runnable { if (amazonHomeInFront) { Log.i(TAG, "Amazon's home still in front after the gap"); jump() } }
+    private val again = Runnable {
+        if (followUps < MAX_FOLLOW_UPS &&
+            FireHomeWindow.homeStillInFront(amazonHomeInFront, otherHomeInFront, HomeActivity.isInFront())) {
+            followUps++
+            Log.i(TAG, "another home still in front after the gap")
+            // Force past another home only while the person has couch-tv's home on, as onOtherHome does.
+            jump(force = otherHomeInFront && App.homeEnabled(App.instance))
+        }
+    }
 
     /**
      * Fire TV on Android 9 and older: Android holds an app's activity starts for 5 s after a Home press
