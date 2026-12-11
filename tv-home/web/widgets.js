@@ -1986,7 +1986,9 @@
     // sized in the box inside the padding; Apps across, then as many rows as fit (at least 72 px an app),
     // more across when the rows would not fit
     var W0 = Math.max(1, b.w - ed(b)), H0 = Math.max(1, b.h - ed(b)), names = setting(o, env, "names") !== false && !(small && (colsOf(o, env) || 2) > 2);   // a small grid across three or four has no room for a name under each
-    var gx = 40, gy = H0 < 400 ? 16 : 40, nameH = names ? 52 : 0, maxRows = Math.max(1, Math.floor(H0 / (72 + gy + nameH)));
+    var gx = 40, gy = H0 < 400 ? 16 : 40;
+    // An app name can use two 30 px lines and sits 12 px below the icon.
+    var nameH = names ? 72 : 0, maxRows = Math.max(1, Math.floor(H0 / (72 + gy + nameH)));
     var size = function (c) { var r = Math.ceil(list.length / c); return Math.floor(Math.min((W0 - c * gx) / c, (H0 - r * gy - r * nameH) / r)); };
     var cols = small ? colsOf(o, env) || 2 : colsOf(o, env);
     if (cols) cols = Math.min(list.length, Math.max(cols, Math.ceil(list.length / maxRows)));
@@ -1998,7 +2000,7 @@
     var a = size(cols);
     var grid = E("div", "", "display:flex;flex-wrap:wrap;justify-content:center;align-content:center;height:100%", rowBreaks(list.map(function (p, i) {
       var n = appNode(p, a, env);
-      return E("div", "cw-col", "align-items:center;width:" + px(a) + ";margin:" + px(gy / 2) + " " + px(gx / 2), [n, names ? fitT(E("div", "", WRAP + "font-size:25px;line-height:1.2;color:var(--ink);margin-top:12px;max-width:" + px(a + gx) + ";text-align:center;font-weight:650" + (root.classList.contains("cw-bare") ? ";text-shadow:0 2px 10px rgba(0,0,0,.3)" : ""), [p === "add:" ? "Add app" : appName(String(p).replace(/^missing:/, ""), env)])) : null]);
+      return E("div", "cw-col", "align-items:center;width:" + px(a) + ";margin:" + px(gy / 2) + " " + px(gx / 2), [n, names ? fitT(E("div", "", WRAP + lines(2) + "font-size:25px;line-height:1.2;color:var(--ink);margin-top:12px;max-width:" + px(a + gx) + ";text-align:center;font-weight:650" + (root.classList.contains("cw-bare") ? ";text-shadow:0 2px 10px rgba(0,0,0,.3)" : ""), [p === "add:" ? "Add app" : appName(String(p).replace(/^missing:/, ""), env)])) : null]);
     }), cols));
     grid.setAttribute("data-cols", String(cols));
     add(root, grid);
